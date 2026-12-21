@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aim trainer</title>
+<meta name="claude:search" content="A 3D aim trainer game in the browser, set in a bright game-show stadium. Shiny gold prize cubes pop in and burst into coins and confetti when you shoot them, while the crowd cheers and light beams sweep the stands from a first-person view; every hit makes the next cube come faster and every ten hits the cubes shrink a stage. It is tuned to THE FINALS: you enter your in-game sensitivity so the mouse turns exactly the same (cm/360), with a built-in 360 test and calibration. Easy, normal and hard levels give 350, 250 or 150 health in blocks of 25, and every cube you miss costs a block; a round ends when health or the 60 seconds run out, with score, accuracy and reaction time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,500;0,700;1,600;1,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--red:#ff2a55;--gold:#ffd700;--ink:#121216;--panel:#17171ef2;--field:#1f1f28;--line:#34343f;--muted:#a3a3b2;--cut:12px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--ink);color:#fff;font:16px/1.5 "Barlow Semi Condensed",system-ui,sans-serif;overflow:hidden;user-select:none}
+#game{position:fixed;inset:0}
+[hidden]{display:none!important}
+canvas{display:block}
+.slant{clip-path:polygon(var(--cut) 0,100% 0,calc(100% - var(--cut)) 100%,0 100%)}
+.it{font-style:italic;font-weight:800}
+
+/* Centered score bar: score | red timer block | stage · hits · accuracy */
+#hud{position:fixed;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:stretch;gap:4px;pointer-events:none;font-style:italic;white-space:nowrap;max-width:calc(100% - 16px)}
+.hs{display:flex;align-items:baseline;gap:8px;background:#121216e6;padding:8px 24px;font-weight:600;font-size:clamp(13px,1.6vw,16px);color:var(--muted)}
+.hs b{color:#fff;font-weight:800;font-size:clamp(17px,2.2vw,22px)}
+.hs.score b{color:var(--gold);font-size:clamp(20px,2.8vw,28px);min-width:3.5ch;text-align:right}
+.hs i{width:1px;align-self:stretch;background:#ffffff26;margin:0 4px}
+.timer{background:var(--red);padding:2px 30px;display:grid;place-items:center;font-weight:800;font-size:clamp(26px,4vw,38px);line-height:1.1;min-width:4.6ch;--cut:16px}
+.timer.low{animation:beat .5s ease-in-out infinite alternate}
+@keyframes beat{to{background:#fff;color:var(--red)}}
+
+/* Crosshair and hitmarker */
+#cross,#hm{position:fixed;left:50%;top:50%;width:32px;height:32px;margin:-16px 0 0 -16px;pointer-events:none;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)}
+#cross svg{display:block;width:100%;height:100%}
+#hm{width:40px;height:40px;margin:-20px 0 0 -20px;opacity:0;color:#fff}
+#hm.show{animation:hm .2s ease-out}
+#hm.crit{color:var(--red)}
+@keyframes hm{0%{opacity:1;transform:scale(1.35)}60%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+
+/* Floating damage numbers */
+.pop{position:fixed;transform:translate(-50%,-50%);font-style:italic;font-weight:800;font-size:28px;color:#fff;text-shadow:0 2px 0 #121216,0 0 6px #121216;pointer-events:none;animation:pop .65s cubic-bezier(.2,.9,.3,1) forwards;white-space:nowrap}
+.pop.crit{color:var(--gold);font-size:38px}
+.pop.crit::before{content:"CRIT ";font-size:18px;color:var(--red)}
+@keyframes pop{0%{opacity:0;transform:translate(-50%,-20%) scale(.6)}18%{opacity:1;transform:translate(-50%,-70%) scale(1.2)}100%{opacity:0;transform:translate(-30%,-190%) scale(1)}}
+
+#banner{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%);font-style:italic;font-weight:800;font-size:clamp(28px,5vw,48px);color:#fff;background:var(--red);padding:4px 40px;opacity:0;pointer-events:none;white-space:nowrap;--cut:22px}
+#banner.show{animation:ban 1.1s cubic-bezier(.2,.9,.3,1) forwards}
+@keyframes ban{0%{opacity:0;transform:translate(-80%,-50%)}12%{opacity:1;transform:translate(-50%,-50%)}85%{opacity:1;transform:translate(-50%,-50%)}100%{opacity:0;transform:translate(-20%,-50%)}}
+
+/* Health: slanted blocks, white when healthy, gold when low, red when critical */
+#hp{position:fixed;left:20px;bottom:20px;width:min(300px,calc(100% - 40px));pointer-events:none}
+#hp .top{display:flex;justify-content:space-between;align-items:baseline;font-style:italic;font-weight:800;font-size:15px;margin-bottom:6px;text-shadow:0 1px 2px #000}
+#hp .top span{font-weight:600;color:#fff}
+#hpBar{display:flex;gap:3px;height:16px;transform:skewX(-18deg);background:#121216cc;padding:3px}
+#hpBar i{flex:1;background:#fff;transition:background .15s}
+#hpBar i.gone{background:#ffffff1f}
+#hpBar.low i:not(.gone){background:var(--gold)}
+#hpBar.crit i:not(.gone){background:var(--red)}
+#hpBar i.hurt{background:var(--red)!important}
+
+#test{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel);padding:14px 26px;text-align:center;pointer-events:none;width:min(580px,calc(100% - 24px));--cut:18px}
+#test b{display:block;font-style:italic;font-weight:800;font-size:46px;line-height:1.1;color:var(--gold)}
+#test small{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+#test .meter{display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:16px;margin:6px 0 2px}
+#test .meter b{display:inline;font-size:22px;color:#fff}
+
+/* Screens */
+.screen{position:fixed;inset:0;display:none;place-items:center;padding:16px;background:#12121699;overflow:auto}
+.screen.on{display:grid}
+.card{background:var(--panel);padding:30px 32px;width:min(560px,100%);clip-path:polygon(0 0,calc(100% - 28px) 0,100% 28px,100% 100%,28px 100%,0 calc(100% - 28px));border-left:4px solid var(--red)}
+.screen.on .card{animation:cardIn .2s cubic-bezier(.2,.9,.3,1)}
+@keyframes cardIn{from{opacity:0;transform:translateX(-28px)}}
+h1,h2{font-style:italic;font-weight:800;line-height:1.02;margin:0 0 10px}
+h1{font-size:clamp(38px,6vw,56px)}
+h1 em{color:var(--red);font-style:inherit}
+h2{font-size:36px}
+p{margin:0 0 12px;color:var(--muted)}
+.field{margin:14px 0}
+label{display:block;font-weight:700;margin-bottom:4px}
+.hint{font-size:13px;color:var(--muted);margin:4px 0 0}
+input[type=text]{font:inherit;font-size:17px;font-weight:700;width:100%;min-height:44px;padding:8px 14px;border:0;border-bottom:2px solid var(--line);background:var(--field);color:#fff}
+input[type=text]:focus{outline:none;border-bottom-color:var(--red)}
+input[type=range]{width:100%;height:32px;accent-color:var(--red)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.readout{background:var(--field);padding:12px 22px;margin:14px 0 6px;--cut:14px}
+.readout b{font-style:italic;font-weight:800;font-size:32px;line-height:1.1;display:block}
+.readout small{color:var(--muted)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px}
+button{font:inherit;font-style:italic;font-weight:800;font-size:19px;min-height:48px;padding:0 30px;border:0;background:var(--red);color:#fff;cursor:pointer;clip-path:polygon(var(--cut) 0,100% 0,calc(100% - var(--cut)) 100%,0 100%);transition:background .12s,color .12s,transform .12s}
+button:hover:not(:disabled){transform:translateX(2px)}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.alt{background:#fff;color:var(--ink)}
+button.link{background:none;color:var(--red);padding:0 4px;min-height:44px;font-size:15px;clip-path:none}
+button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.seg button{background:var(--field);color:#fff;font-size:17px;padding:6px 10px;min-height:56px;line-height:1.15}
+.seg button small{display:block;font-style:normal;font-weight:500;font-size:13px;color:var(--muted)}
+.seg button.sel{background:var(--red)}
+.seg button.sel small{color:#fff}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 6px}
+.stat{background:var(--field);padding:10px 14px}
+.stat b{display:block;font-style:italic;font-weight:800;font-size:28px;line-height:1.1}
+.stat small{color:var(--muted);font-size:13px}
+.stat.big{grid-column:span 3;--cut:16px;padding:10px 26px}
+.stat.big b{font-size:52px;color:var(--gold)}
+.note{font-size:13px;color:var(--muted)}
+.ok{color:#2fd27a;font-weight:700}.bad{color:var(--red);font-weight:700}
+#loading{position:fixed;inset:0;display:grid;place-items:center;font-size:20px;font-style:italic;color:var(--muted)}
+@media(max-width:600px){.hs.stats-r span,.hs.stats-r i{display:none}.hs{padding:6px 16px}.timer{padding:2px 20px}}
+@media(max-width:480px){.stats,.two{grid-template-columns:repeat(2,minmax(0,1fr))}.stat.big{grid-column:span 2}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#banner.show,#hm.show{opacity:1}.pop{display:none}}
+</style>
+</head>
+<body>
+<div id="loading">Loading arena…</div>
+<div id="game"></div>
+<div id="hud" hidden>
+  <div class="hs score slant"><span>Score</span><b id="hScore">0</b></div>
+  <div class="timer slant" id="hTimer"><span id="hTime">60.0</span></div>
+  <div class="hs stats-r slant"><span>Stage</span><b id="hStage">1</b><i></i><span>Hits</span><b id="hHits">0</b><i></i><span>Acc</span><b id="hAcc">–</b></div>
+</div>
+<div id="hp" hidden><div class="top">Health <span id="hpText"></span></div><div id="hpBar"></div></div>
+<div id="cross" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><g stroke="#fff" stroke-width="2" stroke-linecap="square"><path d="M16 5v6M16 21v6M5 16h6M21 16h6"/></g><rect x="15" y="15" width="2" height="2" fill="#fff"/></svg></div>
+<svg id="hm" viewBox="0 0 40 40" aria-hidden="true"><g stroke="currentColor" stroke-width="3" stroke-linecap="square"><path d="M8 8l7 7M32 8l-7 7M8 32l7-7M32 32l-7-7"/></g></svg>
+<div id="banner" class="slant"></div>
+<div id="test" class="slant" hidden><small>Turned</small><b id="tDeg">0.0°</b><div class="meter"><span>Mouse counts <b id="tCounts">0</b></span><span id="tPct"></span></div><small id="tRaw"></small><small id="tCal"></small><small id="tHelp"></small></div>
+
+<div class="screen on" id="sSet">
+  <div class="card">
+    <h1>Aim <em>trainer</em></h1>
+    <p>For THE FINALS: enter your in-game sensitivity and your mouse turns exactly as far here. Play in Chrome for unprocessed mouse input (raw input).</p>
+    <div class="field">
+      <label id="diffLabel">Difficulty</label>
+      <div class="seg" id="diffs" role="group" aria-labelledby="diffLabel"></div>
+      <p class="hint">Every cube you miss costs 25 health. Hit a cube dead centre for a critical hit (×1.5 points).</p>
+    </div>
+    <div class="field">
+      <label for="iSens">Your sensitivity in THE FINALS</label>
+      <input type="text" inputmode="decimal" id="iSens" autocomplete="off">
+      <p class="hint" id="sensHint"></p>
+    </div>
+    <div class="two">
+      <div class="field">
+        <label for="iDpi">Mouse DPI</label>
+        <input type="text" inputmode="numeric" id="iDpi" autocomplete="off" placeholder="e.g. 800">
+        <p class="hint">Only used to show cm/360.</p>
+      </div>
+      <div class="field">
+        <label for="iFov">Horizontal FOV: <span id="fovVal"></span>°</label>
+        <input type="range" id="iFov" min="60" max="130" step="1">
+        <p class="hint">Match your game for the same view.</p>
+      </div>
+    </div>
+    <div class="readout slant"><b id="cm360">–</b><small id="degc">Enter your sensitivity</small></div>
+    <p class="note" id="rawNote">Raw input is checked when you start.</p>
+    <p class="note" id="calNote" hidden><span id="calText"></span> <button class="link" id="bCal">Clear calibration</button></p>
+    <div class="row">
+      <button id="bStart" disabled>Start round</button>
+      <button class="alt" id="bTest" disabled>360 test</button>
+    </div>
+    <p class="note" id="best"></p>
+  </div>
+</div>
+
+<div class="screen" id="sPause">
+  <div class="card">
+    <h2>Paused</h2>
+    <p>Your round is on hold.</p>
+    <div class="row"><button id="bResume">Resume</button><button class="alt" id="bQuit">Quit</button></div>
+  </div>
+</div>
+
+<div class="screen" id="sEnd">
+  <div class="card">
+    <h2 id="endTitle">Round over</h2>
+    <div class="stats" id="endStats"></div>
+    <div class="row"><button id="bAgain">Play again</button><button class="alt" id="bSettings">Settings</button></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+// ---- Tuning ----
+const CFG = {
+  roundTime: 60,        // seconds
+  hitsPerStage: 10,     // shrink after this many hits
+  startSize: 1.6,       // cube size at stage 1 (meters)
+  shrink: 0.8,          // size multiplier per stage
+  minSize: 0.22,
+  startInterval: 1.2,   // seconds between spawns at the start
+  speedup: 0.965,       // interval multiplier per hit
+  minInterval: 0.28,
+  maxTargets: 5,
+  startLife: 3.2,       // seconds a cube stays
+  lifePerStage: 0.18,
+  minLife: 1.3,
+  critZone: 0.2,       // crit if the shot passes within this × cube size of its centre
+  critMult: 1.5,       // points multiplier for a crit
+};
+
+// THE FINALS: degrees of turn per mouse count at sensitivity 1 (pitch uses the same value)
+const GAME = { id: 'finals', name: 'THE FINALS', yaw: 0.001, ex: '30' };
+
+// Difficulty only changes starting health; health is shown in blocks of HP_BLOCK
+const DIFFS = [
+  { id: 'easy', name: 'Easy', hp: 350 },
+  { id: 'normal', name: 'Normal', hp: 250 },
+  { id: 'hard', name: 'Hard', hp: 150 },
+];
+const HP_BLOCK = 25;
+
+const $ = id => document.getElementById(id);
+const num = s => { const v = parseFloat(String(s ?? '').replace(',', '.')); return isFinite(v) && v > 0 ? v : null; };
+const store = {
+  get(k, d){ try { const v = localStorage.getItem('aimtrainer.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v){ try { localStorage.setItem('aimtrainer.' + k, JSON.stringify(v)); } catch {} },
+};
+
+if (!window.THREE) { $('loading').textContent = 'Three.js could not load. Refresh the page.'; }
+else if (window.claude?.hot?.ready) window.claude.hot.ready(start);
+else start(window.claude?.hot?.data ?? {});
+
+function start(saved){
+  $('loading').remove();
+
+  // ---- Settings ----
+  const S = Object.assign({ game: null, sens: {}, yaw: '', dpi: '', fov: 103, diff: 'normal' }, store.get('settings', {}), saved.S || {});
+  const diff = () => DIFFS.find(x => x.id === S.diff) || DIFFS[1];
+  const bestKey = () => 'best.' + diff().id;
+  window.claude?.hot?.snapshot?.(() => ({ S }));
+  S.game = GAME.id;
+  const game = () => GAME;
+  const degPerCount = () => { const s = num(S.sens[S.game]); return s ? GAME.yaw * s : null; };
+  const saveS = () => store.set('settings', S);
+
+  // ---- Renderer & camera ----
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  $('game').appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#ffd7e8');
+  scene.fog = new THREE.Fog('#ffd7e8', 60, 140);
+
+  const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 300);
+  camera.rotation.order = 'YXZ';
+  camera.position.set(0, 1.7, 0);
+  function applyFov(){
+    const h = S.fov * Math.PI / 180;
+    camera.fov = 2 * Math.atan(Math.tan(h / 2) / camera.aspect) * 180 / Math.PI;
+    camera.updateProjectionMatrix();
+  }
+
+  // ---- Arena: an open-air game-show stadium ----
+  scene.add(new THREE.HemisphereLight('#ffffff', '#a89a86', 0.7));
+  const sun = new THREE.DirectionalLight('#fff3df', 0.75);
+  sun.position.set(10, 24, 8);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 80 });
+  scene.add(sun);
+
+  const mat = (color, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.85 }, o));
+  function box(w, h, d, m, x, y, z, ry = 0){
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    b.position.set(x, y, z); b.rotation.y = ry; b.castShadow = b.receiveShadow = true; scene.add(b); return b;
+  }
+  function textTex(draw, w = 1024, h = 256){
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  }
+
+  // Sky dome: deep blue overhead fading to a warm pink horizon
+  const skyTex = textTex((c, w, h) => {
+    const gr = c.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, '#2b6fe0'); gr.addColorStop(0.42, '#7fb8ff'); gr.addColorStop(0.5, '#ffd7e8'); gr.addColorStop(1, '#ffd7e8');
+    c.fillStyle = gr; c.fillRect(0, 0, w, h);
+  }, 4, 512);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(160, 32, 16), new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false }));
+  scene.add(sky);
+
+  // Floor: concrete with painted game-show markings
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), mat('#b8b0a3', { roughness: 0.95 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  const paint = (geo, color, x, z, ry = 0) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.7 }));
+    m.rotation.set(-Math.PI / 2, 0, ry); m.position.set(x, 0.02, z); m.receiveShadow = true; scene.add(m);
+  };
+  paint(new THREE.RingGeometry(2.2, 2.7, 64), '#ff2a55', 0, 0);
+  paint(new THREE.RingGeometry(5.5, 5.8, 64), '#ffd700', 0, 0);
+  for (let i = -3; i <= 3; i++) paint(new THREE.PlaneGeometry(0.4, 60), i % 2 ? '#ffffff' : '#ffd700', i * 7, -20);
+
+  // Stands on three sides, stepped seating in alternating colours
+  const seatCols = ['#ffffff', '#ff2a55', '#2a2433', '#ffd700', '#ffffff'];
+  const STANDS = [[0, -38, 0, 90], [-40, -5, Math.PI / 2, 70], [40, -5, -Math.PI / 2, 70]];
+  STANDS.forEach(([x, z, r, len]) => {
+    for (let s = 0; s < 6; s++) {
+      const g = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.BoxGeometry(len, 1.4, 2.2), mat(seatCols[s % seatCols.length]));
+      b.position.set(0, 0.7 + s * 1.4, -s * 2.2); b.castShadow = b.receiveShadow = true; g.add(b);
+      g.position.set(x, 0, z); g.rotation.y = r; scene.add(g);
+    }
+  });
+
+  // Crowd: one instanced mesh of simple figures that bounce, and go wild on a stage-up
+  const fans = [];
+  STANDS.forEach(([x, z, r, len]) => {
+    for (let s = 0; s < 6; s++) for (let u = -len / 2 + 1; u < len / 2 - 1; u += 0.85) {
+      if (Math.random() < 0.3) continue;
+      const lx = u + (Math.random() - 0.5) * 0.3, ly = 1.4 * (s + 1) + 0.45, lz = -s * 2.2 - 0.3;
+      fans.push({ x: x + lx * Math.cos(r) + lz * Math.sin(r), y: ly, z: z - lx * Math.sin(r) + lz * Math.cos(r), r, ph: Math.random() * 6.3, sp: 4 + Math.random() * 3 });
+    }
+  });
+  const fanCols = ['#ff2a55', '#ffd700', '#ffffff', '#2a2433', '#4fa3ff', '#ff7a3d'].map(c => new THREE.Color(c));
+  const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(0.45, 0.9, 0.35), new THREE.MeshStandardMaterial({ roughness: 0.9 }), fans.length);
+  const dummy = new THREE.Object3D();
+  fans.forEach((f, i) => crowd.setColorAt(i, fanCols[i % fanCols.length]));
+  scene.add(crowd);
+  let cheer = 0; // 0 = calm, 1 = full stadium jumping
+  function updateCrowd(t){
+    const amp = 0.06 + cheer * 0.45;
+    fans.forEach((f, i) => {
+      dummy.position.set(f.x, f.y + Math.max(0, Math.sin(t * f.sp + f.ph)) * amp, f.z);
+      dummy.rotation.set(0, f.r, 0); dummy.updateMatrix(); crowd.setMatrixAt(i, dummy.matrix);
+    });
+    crowd.instanceMatrix.needsUpdate = true;
+  }
+  updateCrowd(0);
+
+  // Banner boards along the stands
+  const bannerTex = textTex((c, w, h) => {
+    c.fillStyle = '#ff2a55'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#ffd700'; c.fillRect(0, h - 28, w, 28);
+    c.fillStyle = '#ffffff'; c.font = 'italic 800 150px "Barlow Semi Condensed", sans-serif'; c.textBaseline = 'middle';
+    c.fillText('AIM TRAINER', 40, h / 2 - 12);
+    c.fillStyle = '#121216'; c.beginPath(); c.arc(w - 120, h / 2 - 12, 70, 0, 7); c.fill();
+    c.fillStyle = '#ffd700'; star(c, w - 120, h / 2 - 12, 52, 22);
+  });
+  bannerTex.wrapS = THREE.RepeatWrapping; bannerTex.repeat.x = 6;
+  const banners = new THREE.Mesh(new THREE.PlaneGeometry(90, 2.4), new THREE.MeshBasicMaterial({ map: bannerTex }));
+  banners.position.set(0, 1.2, -36.85); scene.add(banners);
+
+  // Light rig: two towers and a truss with a big score screen
+  const steel = mat('#4a4453', { metalness: 0.4, roughness: 0.5 });
+  box(1.2, 18, 1.2, steel, -22, 9, -28);
+  box(1.2, 18, 1.2, steel, 22, 9, -28);
+  box(45.2, 1, 1, steel, 0, 17.5, -28);
+  box(45.2, 0.4, 0.4, steel, 0, 16.6, -28);
+  // Lamps with sweeping light beams (additive cones, pivot at the lamp)
+  const beams = [];
+  const beamGeo = new THREE.ConeGeometry(2.6, 18, 24, 1, true);
+  beamGeo.translate(0, -9, 0);
+  for (let i = -4; i <= 4; i++) {
+    if (Math.abs(i) < 2) continue;
+    const lamp = box(1.1, 1.1, 1.4, mat('#2a2433'), i * 4.8, 16.6, -27.2);
+    lamp.rotation.x = -0.5;
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.45, 24), new THREE.MeshBasicMaterial({ color: '#fff7d6' }));
+    lens.position.set(i * 4.8, 16.3, -26.5); lens.rotation.x = -0.5; scene.add(lens);
+    const m = new THREE.MeshBasicMaterial({ color: i % 2 ? '#ff5a7a' : '#ffd84d', transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const beam = new THREE.Mesh(beamGeo, m);
+    beam.position.set(i * 4.8, 16.2, -26.6);
+    scene.add(beam); beams.push({ beam, ph: i * 0.9 });
+  }
+  let flash = 0; // light-show intensity after a stage-up
+  function updateBeams(t){
+    beams.forEach(({ beam, ph }) => {
+      const sp = 0.6 + flash * 2.5;
+      beam.rotation.set(-0.55 + Math.sin(t * sp * 0.7 + ph) * 0.25, 0, Math.sin(t * sp + ph) * 0.45);
+      beam.material.opacity = 0.08 + flash * 0.25 * (0.5 + 0.5 * Math.sin(t * 20 + ph));
+    });
+  }
+  const jumboCanvas = document.createElement('canvas'); jumboCanvas.width = 1024; jumboCanvas.height = 512;
+  const jumboTex = new THREE.CanvasTexture(jumboCanvas);
+  box(14.6, 7.6, 0.8, mat('#121216'), 0, 13, -28.6);
+  const jumbo = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshBasicMaterial({ map: jumboTex }));
+  jumbo.position.set(0, 13, -28.15); scene.add(jumbo);
+  function drawJumbo(top, big, sub){
+    const c = jumboCanvas.getContext('2d'), w = 1024, h = 512;
+    c.fillStyle = '#121216'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#ff2a55'; c.fillRect(0, 0, w, 90);
+    c.fillStyle = '#fff'; c.font = 'italic 800 60px "Barlow Semi Condensed", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(top, w / 2, 48);
+    c.fillStyle = '#ffd700'; c.font = 'italic 800 230px "Barlow Semi Condensed", sans-serif'; c.fillText(big, w / 2, 280);
+    c.fillStyle = '#fff'; c.font = 'italic 600 54px "Barlow Semi Condensed", sans-serif'; c.fillText(sub, w / 2, 450);
+    jumboTex.needsUpdate = true;
+  }
+  drawJumbo('AIM TRAINER', 'READY', 'THE FINALS');
+
+  // Stage props: podiums and prize crates at mid distance
+  const props = [
+    [-12, -16, 3, 2, 3, '#ffffff'], [11, -18, 4, 3, 2.5, '#ff2a55'], [-19, -5, 2.5, 1.5, 5, '#ffd700'],
+    [19, -8, 2.5, 4, 2.5, '#ffffff'], [0, -24, 8, 1.2, 3, '#2a2433'], [-6, -21, 1.6, 1.6, 1.6, '#ffd700'],
+    [6, -21, 1.6, 1.6, 1.6, '#ff2a55'], [-26, -18, 3, 6, 3, '#ff2a55'], [26, -20, 3, 5, 3, '#ffd700'],
+  ];
+  props.forEach(([x, z, w, h, d, c]) => box(w, h, d, mat(c), x, h / 2, z));
+
+  // 360-test marker: a tall pole straight ahead
+  const marker = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.12, 30, 0.12), new THREE.MeshBasicMaterial({ color: '#ff2a55' }));
+  pole.position.y = 15; marker.add(pole);
+  marker.position.set(0, 0, -10); marker.visible = false; scene.add(marker);
+
+  // ---- Targets: gold prize cubes ----
+  function star(c, x, y, R, r){
+    c.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, d = i % 2 ? r : R; c.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); }
+    c.closePath(); c.fill();
+  }
+  // Reflections: bake the arena into an environment map so the gold actually shines
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  // A small, toned-down studio just for reflections: dark backdrop, sky above, warm floor, a few light strips
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color('#a08a6a');
+  const envSky = new THREE.Mesh(new THREE.SphereGeometry(40, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2.6), new THREE.MeshBasicMaterial({ color: '#c9dcff', side: THREE.BackSide }));
+  envScene.add(envSky);
+  const envFloor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial({ color: '#6e5a3e' }));
+  envFloor.rotation.x = -Math.PI / 2; envFloor.position.y = -3; envScene.add(envFloor);
+  [[-8, 10, -6], [8, 10, -6], [0, 12, 8]].forEach(([x, y, z]) => {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(10, 2), new THREE.MeshBasicMaterial({ color: '#fff1d0', side: THREE.DoubleSide }));
+    p.position.set(x, y, z); p.lookAt(0, 0, 0); envScene.add(p);
+  });
+  const envMap = pmrem.fromScene(envScene, 0.03).texture;
+
+  // Body: a plain cube with sharp edges
+  const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+
+  // Brushed metal: fine horizontal streaks drive both colour and roughness
+  function brushed(lo, hi){
+    return textTex((c, w, h) => {
+      c.fillStyle = `rgb(${lo},${lo},${lo})`; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) {
+        const v = lo + Math.random() * (hi - lo), y = Math.random() * h;
+        c.fillStyle = `rgba(${v | 0},${v | 0},${v | 0},0.35)`;
+        c.fillRect(Math.random() * w - 60, y, 60 + Math.random() * 260, 0.5);
+      }
+    }, 256, 256);
+  }
+  const brushMap = brushed(236, 255), brushRough = brushed(60, 100);
+  [brushMap, brushRough].forEach(t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); });
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#ffc84a', map: brushMap, roughnessMap: brushRough, roughness: 1, metalness: 1, envMap, envMapIntensity: 1.35, emissive: '#5a3800', emissiveIntensity: 0.22 });
+
+  // Subtle panel seams on every face: an inset frame and one horizontal split
+  const seamTex = textTex((c, w, h) => {
+    c.clearRect(0, 0, w, h);
+    c.strokeStyle = 'rgba(60,35,0,0.75)'; c.lineWidth = 3;
+    c.strokeRect(26, 26, w - 52, h - 52);
+    c.beginPath(); c.moveTo(26, h * 0.36); c.lineTo(w - 26, h * 0.36); c.stroke();
+    c.strokeStyle = 'rgba(255,240,190,0.35)'; c.lineWidth = 1.5;
+    c.strokeRect(29, 29, w - 52, h - 52);
+    c.beginPath(); c.moveTo(29, h * 0.36 + 3); c.lineTo(w - 23, h * 0.36 + 3); c.stroke();
+  }, 256, 256);
+  const seamMat = new THREE.MeshBasicMaterial({ map: seamTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const seamGeo = new THREE.PlaneGeometry(1, 1);
+  const FACES = [[0, 0, 1, 0, 0], [0, 0, -1, 0, Math.PI], [1, 0, 0, 0, Math.PI / 2], [-1, 0, 0, 0, -Math.PI / 2], [0, 1, 0, -Math.PI / 2, 0], [0, -1, 0, Math.PI / 2, 0]];
+  function makePrize(){
+    const grp = new THREE.Group();
+    const body = new THREE.Mesh(cubeGeo, goldMat); body.castShadow = true; grp.add(body);
+    FACES.forEach(([x, y, z, rx, ry]) => {
+      const e = new THREE.Mesh(seamGeo, seamMat);
+      e.position.set(x * 0.5005, y * 0.5005, z * 0.5005); e.rotation.set(rx, ry, 0); grp.add(e);
+    });
+    return grp;
+  }
+
+  // Hit effects: gold coins, confetti and an expanding ring
+  const coinGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.035, 18);
+  const coinMat = new THREE.MeshStandardMaterial({ color: '#ffc93a', metalness: 1, roughness: 0.25, envMap });
+  const confGeo = new THREE.PlaneGeometry(0.1, 0.18);
+  const confMats = ['#ff2a55', '#ffd700', '#ffffff', '#4fa3ff'].map(c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+  const ringGeo = new THREE.RingGeometry(0.42, 0.5, 40);
+  let targets = [], parts = [];
+
+  // ---- Game state ----
+  let g = null;          // current round
+  let mode = 'menu';     // menu | play | pause | end | test
+  let locked = false, cursorMode = false, raw = null;
+  let yaw = 0, pitch = 0.08, testYaw = 0, testCounts = 0;
+
+  // Count meter: slide exactly 10 cm along a ruler; at raw input the counts should match your DPI.
+  // testCounts holds what the browser sent; cal (stored per browser) scales it back up when the OS slows the mouse down.
+  const cal = () => S.cal > 0 ? S.cal : 1;
+  const want10 = () => { const dpi = num(S.dpi); return dpi ? Math.round(dpi / 2.54 * 10) : null; };
+  function renderCounts(){
+    const n = Math.abs(Math.round(testCounts * cal())), want = want10();
+    $('tCounts').textContent = n;
+    $('tCal').textContent = cal() !== 1 ? `Calibration ×${cal().toFixed(2)} active.` : '';
+    if (!want) { $('tPct').textContent = 'Enter your DPI to compare'; return; }
+    $('tPct').textContent = n ? `10 cm should be ${want} · now ${Math.round(100 * n / want)}%` : `10 cm should be ${want} counts`;
+  }
+  function renderCalNote(){
+    $('calNote').hidden = cal() === 1;
+    $('calText').textContent = `Calibration ×${cal().toFixed(2)} active in this browser.`;
+  }
+  $('bCal').addEventListener('click', () => { S.cal = 1; saveS(); renderCalNote(); $('bStart').focus(); });
+  function calibrate(){
+    const want = want10(), got = Math.abs(testCounts);
+    if (!want) { $('tCal').textContent = 'Enter your DPI first to calibrate.'; return; }
+    if (got < 50) { $('tCal').textContent = 'Too little movement measured. Press R and slide exactly 10 cm in one direction.'; return; }
+    S.cal = want / got; saveS();
+    testCounts = 0; testYaw = 0; yaw = 0;
+    $('tDeg').textContent = '0.0°';
+    renderCounts();
+    $('tCal').textContent = `Calibrated: ×${S.cal.toFixed(2)}. Slide 10 cm again: it should now be around 100%.`;
+  }
+  const mouse = new THREE.Vector2(0, 0);
+  const ray = new THREE.Raycaster();
+
+  const stage = () => Math.floor(g.hits / CFG.hitsPerStage);
+  const sizeNow = () => Math.max(CFG.minSize, CFG.startSize * CFG.shrink ** stage());
+  const intervalNow = () => Math.max(CFG.minInterval, CFG.startInterval * CFG.speedup ** g.hits);
+  const lifeNow = () => Math.max(CFG.minLife, CFG.startLife - CFG.lifePerStage * stage());
+
+  function spawn(){
+    const size = sizeNow();
+    const spreadY = cursorMode ? 0.55 : 0.95, lo = cursorMode ? -0.18 : -0.08, hi = cursorMode ? 0.28 : 0.4;
+    const center = cursorMode ? 0 : yaw * 0.3;
+    let pos;
+    for (let i = 0; i < 12; i++) {
+      const a = center + (Math.random() * 2 - 1) * spreadY;
+      const e = lo + Math.random() * (hi - lo);
+      const d = 9 + Math.random() * 5;
+      pos = new THREE.Vector3(-Math.sin(a) * Math.cos(e) * d, Math.max(size * 0.9 + 0.3, 1.7 + Math.sin(e) * d), -Math.cos(a) * Math.cos(e) * d);
+      if (targets.every(t => t.mesh.position.distanceTo(pos) > (t.size + size) * 1.2)) break;
+    }
+    const mesh = makePrize();
+    mesh.position.copy(pos);
+    mesh.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+    mesh.scale.setScalar(0.001);
+    scene.add(mesh);
+    targets.push({ mesh, size, baseY: pos.y, born: g.t, life: lifeNow(), spin: (Math.random() - 0.5) * 1.6, ph: Math.random() * 6.3 });
+  }
+
+  function removeTarget(t){
+    scene.remove(t.mesh);
+    targets = targets.filter(x => x !== t);
+  }
+
+  // A particle is any mesh that flies, spins and shrinks away
+  function addPart(m, v, life, o = {}){
+    scene.add(m);
+    parts.push(Object.assign({ m, v, age: 0, life, s0: m.scale.x, grav: 14, drag: 0, spin: new THREE.Vector3((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12) }, o));
+  }
+  const rnd = () => new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).normalize();
+  function burst(p, size){
+    const k = 0.7 + size * 0.5;
+    for (let i = 0; i < 10; i++) {
+      const c = new THREE.Mesh(coinGeo, coinMat); c.position.copy(p); c.scale.setScalar(k);
+      addPart(c, rnd().multiplyScalar(5 + Math.random() * 5), 0.9 + Math.random() * 0.4);
+    }
+    for (let i = 0; i < 26; i++) {
+      const c = new THREE.Mesh(confGeo, confMats[i % confMats.length]); c.position.copy(p); c.scale.setScalar(k);
+      addPart(c, rnd().multiplyScalar(4 + Math.random() * 6), 1.1 + Math.random() * 0.6, { grav: 5, drag: 2.2 });
+    }
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#ffd84d', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring.position.copy(p); ring.lookAt(camera.position); ring.scale.setScalar(size);
+    addPart(ring, new THREE.Vector3(), 0.35, { grav: 0, spin: new THREE.Vector3(), ring: true, own: true });
+  }
+  function cannons(){
+    [-22, 22].forEach(x => {
+      for (let i = 0; i < 60; i++) {
+        const c = new THREE.Mesh(confGeo, confMats[i % confMats.length]);
+        c.position.set(x, 18, -28); c.scale.setScalar(2.2);
+        const v = new THREE.Vector3(-Math.sign(x) * (2 + Math.random() * 6), 6 + Math.random() * 8, 4 + Math.random() * 8);
+        addPart(c, v, 2.6 + Math.random() * 1.2, { grav: 4, drag: 0.9 });
+      }
+    });
+  }
+
+  // Floating "+points" label at the hit spot
+  function popup(p, text, crit){
+    const v = p.clone().project(camera);
+    if (v.z > 1) return;
+    const el = document.createElement('div');
+    el.className = crit ? 'pop crit' : 'pop'; el.textContent = text;
+    el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+    document.body.appendChild(el); setTimeout(() => el.remove(), 700);
+  }
+
+  // ---- Sound ----
+  let ac = null;
+  function tone(freq, dur, type, vol){
+    if (!ac) return;
+    const o = ac.createOscillator(), gn = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, ac.currentTime);
+    o.frequency.exponentialRampToValueAtTime(freq * 0.5, ac.currentTime + dur);
+    gn.gain.setValueAtTime(vol, ac.currentTime);
+    gn.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur);
+    o.connect(gn).connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
+  }
+
+  // ---- Screens ----
+  function show(id){ ['sSet', 'sPause', 'sEnd'].forEach(s => $(s).classList.toggle('on', s === id)); }
+
+  function renderDiffs(){
+    $('diffs').innerHTML = DIFFS.map(x =>
+      `<button data-id="${x.id}" class="${x.id === diff().id ? 'sel' : ''}" aria-pressed="${x.id === diff().id}">${x.name}<small>${x.hp} health</small></button>`).join('');
+    const best = store.get(bestKey(), 0);
+    $('best').textContent = best ? `Your best on ${diff().name.toLowerCase()}: ${best}` : '';
+  }
+  $('diffs').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.diff = b.dataset.id; saveS(); renderDiffs();
+    $('diffs').querySelector(`[data-id="${S.diff}"]`).focus();
+  });
+
+  // Health bar: same total width on every level, so blocks get smaller with more health
+  function renderHp(hurt = false){
+    const blocks = g.maxHp / HP_BLOCK, left = Math.ceil(g.hp / HP_BLOCK);
+    const bar = $('hpBar');
+    if (bar.children.length !== blocks) bar.innerHTML = '<i></i>'.repeat(blocks);
+    [...bar.children].forEach((el, i) => el.classList.toggle('gone', i >= left));
+    if (hurt && bar.children[left]) { const el = bar.children[left]; el.classList.add('hurt'); setTimeout(() => el.classList.remove('hurt'), 160); }
+    bar.classList.toggle('low', left / blocks <= 0.5 && left / blocks > 0.25);
+    bar.classList.toggle('crit', left / blocks <= 0.25);
+    $('hpText').textContent = `${g.hp} / ${g.maxHp}`;
+  }
+
+  function openSettings(){
+    const gm = game();
+    renderDiffs();
+    $('iSens').value = S.sens[S.game] ?? '';
+    $('iSens').placeholder = 'e.g. ' + gm.ex;
+    $('sensHint').textContent = `Your regular sensitivity, not the aim-down-sights (ADS) one. ${gm.name} turns ${gm.yaw}° per count at sensitivity 1.`;
+    $('iDpi').value = S.dpi;
+    $('iFov').value = S.fov;
+    renderCalNote();
+    updateReadout();
+    show('sSet');
+    mode = 'menu';
+    drawJumbo('AIM TRAINER', 'READY', gm.name);
+  }
+
+  function updateReadout(){
+    $('fovVal').textContent = S.fov;
+    const dpc = degPerCount(), dpi = num(S.dpi);
+    $('bStart').disabled = $('bTest').disabled = !dpc;
+    if (!dpc) { $('cm360').textContent = '–'; $('degc').textContent = 'Enter your sensitivity'; return; }
+    const cm = dpi ? 360 / (dpi * dpc) * 2.54 : null;
+    $('cm360').textContent = cm ? cm.toFixed(1) + ' cm/360' : (+dpc.toPrecision(4)) + '° per count';
+    $('degc').textContent = cm ? `${+dpc.toPrecision(4)}° per count at ${dpi} DPI` : 'Enter your DPI to see cm/360';
+    if (cm) $('tHelp').textContent = `Slide your mouse exactly ${cm.toFixed(1)} cm sideways: you should end up on the pink pole again. Off? Press R, slide exactly 10 cm in one direction along a ruler, then press K to calibrate. Esc exits.`;
+    else $('tHelp').textContent = 'Enter your DPI to know how far to slide. R resets, Esc exits.';
+  }
+  $('iSens').addEventListener('input', e => { S.sens[S.game] = e.target.value.trim(); saveS(); updateReadout(); });
+  $('iDpi').addEventListener('input', e => { S.dpi = e.target.value.trim(); saveS(); updateReadout(); });
+  $('iFov').addEventListener('input', e => { S.fov = +e.target.value; saveS(); updateReadout(); applyFov(); });
+
+  function rawNote(){
+    $('rawNote').innerHTML = raw === true ? '<span class="ok">Raw input is on.</span> Your system does not accelerate your mouse.'
+      : raw === false ? '<span class="bad">No raw input.</span> Turn off mouse acceleration in your system settings, or play in Chrome.'
+      : cursorMode ? '<span class="bad">Mouse not locked.</span> You aim with the cursor, so your sensitivity does not apply.'
+      : 'Raw input is checked when you start.';
+  }
+
+  // ---- Pointer lock (raw input when the browser allows it) ----
+  async function lock(){
+    try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume?.(); } catch {}
+    const el = renderer.domElement;
+    if (!el.requestPointerLock) { useCursor(); return; }
+    try {
+      const r = el.requestPointerLock({ unadjustedMovement: true });
+      if (r && r.then) { await r; raw = true; } else raw = false;
+    } catch (err) {
+      raw = false;
+      try { const r2 = el.requestPointerLock(); if (r2 && r2.then) await r2; } catch { useCursor(); }
+    }
+    rawNote();
+    $('tRaw').textContent = raw ? 'Raw input is on.' : 'No raw input: your system may speed up or slow down your mouse.';
+    setTimeout(() => { if (!locked && (mode === 'play' || mode === 'test')) useCursor(); }, 600);
+  }
+  function useCursor(){
+    if (cursorMode) return;
+    cursorMode = true; raw = null; yaw = 0; pitch = 0.08;
+    renderer.domElement.style.cursor = 'crosshair';
+    $('cross').hidden = true;
+    rawNote();
+    $('tRaw').textContent = 'Mouse not locked: the test measures nothing. Try Chrome.';
+  }
+
+  // ---- Flow ----
+  function newRound(){
+    targets.slice().forEach(removeTarget);
+    marker.visible = false; $('test').hidden = true;
+    const hp = diff().hp;
+    g = { t: 0, left: CFG.roundTime, hits: 0, shots: 0, expired: 0, score: 0, rts: [], crits: 0, nextSpawn: 0, lastStage: 0, hp, maxHp: hp, dead: false };
+    yaw = 0; pitch = 0.08;
+    mode = 'play'; show(null);
+    $('hud').hidden = $('hp').hidden = false; $('cross').hidden = cursorMode;
+    updateHud(); renderHp();
+    lock();
+  }
+
+  function start360(){
+    targets.slice().forEach(removeTarget);
+    mode = 'test'; show(null);
+    yaw = 0; pitch = 0.08; testYaw = 0; testCounts = 0; renderCounts();
+    marker.visible = true; $('test').hidden = false; $('hud').hidden = $('hp').hidden = true; $('cross').hidden = false;
+    drawJumbo('360-TEST', '0.0°', game().name);
+    lock();
+  }
+  function stop360(){
+    marker.visible = false; $('test').hidden = true;
+    if (document.pointerLockElement) document.exitPointerLock();
+    openSettings();
+  }
+
+  function endRound(){
+    mode = 'end';
+    if (document.pointerLockElement) document.exitPointerLock();
+    targets.slice().forEach(removeTarget);
+    const acc = g.shots ? Math.round(100 * g.hits / g.shots) : 0;
+    const rt = g.rts.length ? Math.round(1000 * g.rts.reduce((a, b) => a + b, 0) / g.rts.length) : 0;
+    const best = store.get(bestKey(), 0);
+    const record = g.score > best;
+    if (record) store.set(bestKey(), g.score);
+    $('endTitle').textContent = record ? 'New best!' : g.dead ? 'Out of health' : 'Time is up';
+    drawJumbo(record ? 'NEW BEST' : g.dead ? 'GAME OVER' : 'FINAL SCORE', String(g.score), `${g.hits} hits · ${acc}%`);
+    const rows = [
+      ['big', g.score, `score on ${diff().name.toLowerCase()} · ` + (record ? 'new best' : `best ${best}`)],
+      ['', g.dead ? Math.round(g.t) + ' s' : `${g.hp}`, g.dead ? 'survived' : 'health left'],
+      ['', g.hits, 'hits'],
+      ['', acc + '%', 'accuracy'],
+      ['', rt ? rt + ' ms' : '–', 'avg. reaction time'],
+      ['', stage() + 1, 'stage reached'],
+      ['', g.shots - g.hits, 'misses'],
+      ['', g.crits, 'critical hits'],
+      ['', g.expired, 'escaped'],
+    ];
+    $('endStats').innerHTML = rows.map(([c, v, l]) => `<div class="stat ${c}${c ? ' slant' : ''}"><b>${v}</b><small>${l}</small></div>`).join('');
+    $('hud').hidden = $('hp').hidden = true; $('cross').hidden = true;
+    show('sEnd');
+    $('bAgain').focus();
+  }
+
+  function pause(){
+    if (mode === 'test') { stop360(); return; }
+    if (mode !== 'play') return;
+    mode = 'pause'; show('sPause');
+  }
+  function resume(){ mode = 'play'; show(null); lock(); }
+
+  function updateHud(){
+    $('hTime').textContent = Math.max(0, g.left).toFixed(1);
+    $('hTimer').classList.toggle('low', g.left <= 10);
+    $('hScore').textContent = g.score;
+    $('hStage').textContent = stage() + 1;
+    $('hHits').textContent = g.hits;
+    $('hAcc').textContent = g.shots ? Math.round(100 * g.hits / g.shots) + '%' : '–';
+    drawJumbo(`STAGE ${stage() + 1}`, String(g.score), `${Math.ceil(Math.max(0, g.left))} sec`);
+  }
+
+  let bannerT = 0;
+  function banner(text){
+    const el = $('banner'); el.textContent = text;
+    el.classList.remove('show'); void el.getBoundingClientRect(); el.classList.add('show');
+    clearTimeout(bannerT); bannerT = setTimeout(() => $('banner').classList.remove('show'), 1100);
+  }
+
+  // Hitmarker: sharp white X on a hit, red on a critical hit
+  let hmT = 0;
+  function hitmarker(crit){
+    const el = $('hm');
+    el.classList.remove('show', 'crit'); void el.getBoundingClientRect();
+    el.classList.toggle('crit', crit); el.classList.add('show');
+    clearTimeout(hmT); hmT = setTimeout(() => el.classList.remove('show'), 220);
+  }
+
+  function shoot(){
+    if (mode !== 'play') return;
+    g.shots++;
+    ray.setFromCamera(cursorMode ? mouse : new THREE.Vector2(0, 0), camera);
+    const hit = ray.intersectObjects(targets.map(t => t.mesh), true)[0];
+    const t = hit && targets.find(x => { let o = hit.object; while (o && o !== x.mesh) o = o.parent; return !!o; });
+    if (t) {
+      const rt = g.t - t.born;
+      // Critical hit: the shot passes close to the cube's centre (the emblem area)
+      const crit = ray.ray.distanceToPoint(t.mesh.position) < CFG.critZone * t.size;
+      const pts = Math.round((100 + stage() * 25 + Math.max(0, 60 - rt * 40)) * (crit ? CFG.critMult : 1));
+      g.hits++; g.rts.push(rt); g.score += pts; if (crit) g.crits++;
+      burst(t.mesh.position, t.size);
+      popup(t.mesh.position, '+' + pts, crit);
+      removeTarget(t);
+      tone(crit ? 1180 : 880, 0.12, 'square', 0.08); tone(crit ? 1760 : 1320, 0.18, 'triangle', 0.04);
+      cheer = Math.max(cheer, crit ? 0.45 : 0.25);
+      hitmarker(crit);
+      g.nextSpawn = Math.min(g.nextSpawn, g.t + intervalNow());
+      if (stage() > g.lastStage) {
+        g.lastStage = stage(); banner(`Stage ${stage() + 1} · smaller!`);
+        tone(520, 0.3, 'triangle', 0.1); setTimeout(() => tone(780, 0.35, 'triangle', 0.09), 120);
+        cheer = 1; flash = 1; cannons();
+      }
+    } else {
+      tone(140, 0.08, 'sine', 0.06);
+    }
+    updateHud();
+  }
+
+  // ---- Input ----
+  $('bStart').addEventListener('click', newRound);
+  $('bTest').addEventListener('click', start360);
+  $('bAgain').addEventListener('click', newRound);
+  $('bSettings').addEventListener('click', openSettings);
+  $('bResume').addEventListener('click', resume);
+  $('bQuit').addEventListener('click', endRound);
+
+  document.addEventListener('pointerlockchange', () => {
+    locked = document.pointerLockElement === renderer.domElement;
+    if (locked) { cursorMode = false; renderer.domElement.style.cursor = 'none'; if (mode === 'play' || mode === 'test') $('cross').hidden = false; }
+    else if ((mode === 'play' || mode === 'test') && !cursorMode) pause();
+  });
+  document.addEventListener('pointerlockerror', () => { if (mode === 'play' || mode === 'test') useCursor(); });
+
+  function setMouse(e){
+    const r = renderer.domElement.getBoundingClientRect();
+    mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  }
+  let lastJumbo = 0;
+  document.addEventListener('mousemove', e => {
+    if (locked && (mode === 'play' || mode === 'test')) {
+      // Same maths as the game: degrees = counts × yaw × sensitivity
+      const k = (degPerCount() || 0.022) * Math.PI / 180 * cal();
+      yaw -= e.movementX * k;
+      pitch -= e.movementY * k;
+      pitch = Math.max(-1.45, Math.min(1.45, pitch));
+      if (mode === 'test') {
+        testYaw += e.movementX * k;
+        testCounts += e.movementX;
+        const deg = (testYaw * 180 / Math.PI).toFixed(1) + '°';
+        $('tDeg').textContent = deg;
+        renderCounts();
+        const now = performance.now();
+        if (now - lastJumbo > 100) { lastJumbo = now; drawJumbo('360-TEST', deg, game().name); }
+      }
+    }
+    setMouse(e);
+  });
+  renderer.domElement.addEventListener('mousedown', e => { if (e.button !== 0) return; if (!locked) setMouse(e); shoot(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && cursorMode && (mode === 'play' || mode === 'test')) pause();
+    if ((e.key === 'k' || e.key === 'K') && mode === 'test') calibrate();
+    if ((e.key === 'r' || e.key === 'R') && mode === 'test') { testYaw = 0; testCounts = 0; yaw = 0; $('tDeg').textContent = '0.0°'; renderCounts(); drawJumbo('360-TEST', '0.0°', game().name); }
+    if ((e.key === 'p' || e.key === 'P') && mode === 'play') { if (document.pointerLockElement) document.exitPointerLock(); else pause(); }
+  });
+  addEventListener('blur', () => { if (mode === 'play' || mode === 'test') { if (document.pointerLockElement) document.exitPointerLock(); pause(); } });
+
+  // Local test hook (only on 127.0.0.1)
+  if (location.hostname === '127.0.0.1') window.__aim = { get targets(){ return targets; }, camera, get g(){ return g; }, S, degPerCount };
+
+  // ---- Loop ----
+  function resize(){
+    const w = innerWidth, h = innerHeight;
+    renderer.setSize(w, h); camera.aspect = w / h; applyFov();
+  }
+  addEventListener('resize', resize); resize();
+
+  openSettings();
+  if (document.fonts?.ready) document.fonts.ready.then(() => { if (mode === 'menu') drawJumbo('AIM TRAINER', 'READY', game().name); });
+
+  let last = performance.now();
+  function frame(now){
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (mode === 'play') {
+      g.t += dt; g.left -= dt;
+      if (targets.length === 0 || (g.t >= g.nextSpawn && targets.length < CFG.maxTargets)) {
+        spawn(); g.nextSpawn = g.t + intervalNow();
+      }
+      for (const t of targets.slice()) {
+        const age = g.t - t.born;
+        // Pop in with a little overshoot, gently bob, shrink away at the end of its life
+        const p = Math.min(1, age / 0.22), back = 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2;
+        const fade = Math.max(0, Math.min(1, (t.life - age) / 0.35));
+        t.mesh.scale.setScalar(Math.max(0.001, t.size * back * (0.6 + 0.4 * fade)));
+        t.mesh.position.y = t.baseY + Math.sin(age * 3 + t.ph) * 0.06 * t.size;
+        t.mesh.rotation.y += t.spin * dt; t.mesh.rotation.x += t.spin * 0.5 * dt;
+        if (age > t.life) {
+          g.expired++; removeTarget(t);
+          g.hp = Math.max(0, g.hp - HP_BLOCK); renderHp(true);
+          tone(90, 0.25, 'sawtooth', 0.07);
+        }
+      }
+      if (g.hp <= 0) { g.dead = true; updateHud(); endRound(); }
+      else if (g.left <= 0) { g.left = 0; updateHud(); endRound(); }
+      else {
+        $('hTime').textContent = g.left.toFixed(1);
+        if (Math.ceil(g.left) !== Math.ceil(g.left + dt)) updateHud();
+      }
+    }
+    for (const q of parts.slice()) {
+      q.age += dt;
+      const k = q.age / q.life;
+      if (k >= 1) { scene.remove(q.m); if (q.own) q.m.material.dispose(); parts = parts.filter(x => x !== q); continue; }
+      if (q.ring) { q.m.scale.setScalar(q.s0 * (1 + k * 1.1)); q.m.material.opacity = 0.8 * (1 - k); continue; }
+      q.v.y -= q.grav * dt;
+      if (q.drag) q.v.multiplyScalar(Math.max(0, 1 - q.drag * dt));
+      q.m.position.addScaledVector(q.v, dt);
+      q.m.rotation.x += q.spin.x * dt; q.m.rotation.y += q.spin.y * dt; q.m.rotation.z += q.spin.z * dt;
+      if (k > 0.7) q.m.scale.setScalar(q.s0 * (1 - k) / 0.3);
+    }
+    const ts = now / 1000;
+    cheer = Math.max(0, cheer - dt * 0.45); flash = Math.max(0, flash - dt * 0.5);
+    updateCrowd(ts); updateBeams(ts);
+    bannerTex.offset.x = (bannerTex.offset.x + dt * 0.03) % 1;
+    if (mode === 'menu' || mode === 'end') { yaw = Math.sin(now / 4000) * 0.25; pitch = 0.12; }
+    camera.rotation.set(pitch, yaw, 0);
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+}
+</script>
+</body>
+</html>
