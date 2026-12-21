@@ -4,6 +4,8 @@ A 3D aim trainer that runs in the browser. Gold cubes appear in an open-air aren
 
 ## Play
 
+Play online: https://chrisscholten.github.io/aim-trainer/
+
 Open `index.html` in a browser (Chrome works best), or host it on any static web host. No build step and no server code: it is a single HTML file that loads Three.js and a web font from a CDN.
 
 ## Features
