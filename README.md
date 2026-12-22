@@ -14,9 +14,10 @@ Open `index.html` in a browser (Chrome works best), or host it on any static web
 - Sensitivity matching for THE FINALS: enter your in-game sensitivity and DPI to get the same cm/360
 - 360 test mode with a mouse-count meter and optional calibration
 - Three difficulty levels (350 / 250 / 150 health); every escaped cube costs 25 health
+- No time limit: you play until your health runs out; a rainbow orb gives 75 health back when you shoot it
 - Critical hits for shots near a cube's centre (×1.5 points), hitmarkers and floating damage numbers
 - Time of day setting: play in the morning, by day, in the evening or at night
-- Best score per level and a list of all your rounds, stored in your browser
+- Best score per level, a top 5 and a ranked list of all your rounds, stored in your browser
 
 ## Controls
 

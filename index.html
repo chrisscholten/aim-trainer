@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aim trainer</title>
-<meta name="claude:search" content="A 3D aim trainer game in the browser, played in first person with a black revolver in a round open-air arena with floating stands. Shoot the gold cubes before they escape; they burst into coins that fade away as glowing holograms. Every hit speeds things up and every ten hits the cubes shrink. It matches your THE FINALS sensitivity (cm/360), with a 360 test and calibration. Pick easy, normal or hard and morning, day, evening or night. The end screen shows your score, accuracy, reaction time and a list of your earlier rounds.">
+<meta name="claude:search" content="A 3D aim trainer game in the browser, played in first person with a black revolver in a round open-air arena with floating stands. Shoot the gold cubes before they escape; they burst into coins that fade away as glowing holograms. Every hit speeds things up and every ten hits the cubes shrink. It matches your THE FINALS sensitivity (cm/360), with a 360 test and calibration. You play until your health runs out; a rainbow orb gives some back. Pick easy, normal or hard and morning, day, evening or night. The end screen shows your score, accuracy, reaction time and a list of your earlier rounds.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ff2a55' fill-rule='evenodd' d='M16 0a16 16 0 1 0 0 32a16 16 0 1 0 0-32zM16.0 5.0L19.0 12.5L27.0 13.0L20.9 18.2L22.8 26.0L16.0 21.7L9.2 26.0L11.1 18.2L5.0 13.0L13.0 12.5z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:ital,wght@0,500;0,700;1,600;1,800&display=swap" rel="stylesheet">
 <style>
@@ -24,9 +25,7 @@ canvas{display:block}
 .hs b{color:#fff;font-weight:800;font-size:clamp(17px,2.2vw,22px)}
 .hs.score b{color:var(--gold);font-size:clamp(20px,2.8vw,28px);min-width:3.5ch;text-align:right}
 .hs i{width:1px;align-self:stretch;background:#ffffff26;margin:0 4px}
-.timer{background:var(--red);padding:2px 30px;display:grid;place-items:center;font-weight:800;font-size:clamp(26px,4vw,38px);line-height:1.1;min-width:4.6ch;--cut:16px}
-.timer.low{animation:beat .5s ease-in-out infinite alternate}
-@keyframes beat{to{background:#fff;color:var(--red)}}
+.timer{background:var(--red);padding:2px 30px;display:grid;place-items:center;font-weight:800;font-size:clamp(26px,4vw,38px);line-height:1.1;min-width:5.4ch;font-variant-numeric:tabular-nums;--cut:16px}
 
 /* Crosshair and hitmarker */
 #hm{position:fixed;left:50%;top:50%;pointer-events:none;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)}
@@ -41,6 +40,7 @@ canvas{display:block}
 /* Floating damage numbers */
 .pop{position:fixed;transform:translate(-50%,-50%);font-style:italic;font-weight:800;font-size:28px;color:#fff;text-shadow:0 2px 0 #121216,0 0 6px #121216;pointer-events:none;animation:pop .65s cubic-bezier(.2,.9,.3,1) forwards;white-space:nowrap}
 .pop.crit{color:var(--gold);font-size:38px}
+.pop.heal{color:#5dffa8;font-size:40px}
 .pop.crit::before{content:"CRIT ";font-size:18px;color:var(--red)}
 @keyframes pop{0%{opacity:0;transform:translate(-50%,-20%) scale(.6)}18%{opacity:1;transform:translate(-50%,-70%) scale(1.2)}100%{opacity:0;transform:translate(-30%,-190%) scale(1)}}
 
@@ -57,6 +57,7 @@ canvas{display:block}
 #hpBar i.gone{background:#ffffff1f}
 #hpBar.low i:not(.gone){background:var(--gold)}
 #hpBar.crit i:not(.gone){background:var(--red)}
+#hpBar i.heal{background:#2fd27a!important}
 #hpBar i.hurt{background:var(--red)!important}
 
 #test{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel);padding:14px 26px;text-align:center;pointer-events:none;width:min(580px,calc(100% - 24px));--cut:18px}
@@ -87,6 +88,9 @@ input[type=range]{width:100%;height:32px;accent-color:var(--red)}
 .readout b{font-style:italic;font-weight:800;font-size:32px;line-height:1.1;display:block}
 .readout small{color:var(--muted)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px}
+/* Start stays in view when the settings are taller than the window */
+#sSet .row{position:sticky;bottom:-16px;background:#17171e;margin-top:10px;padding:10px 0;z-index:1}
+#sSet .field{margin:10px 0}
 button{font:inherit;font-style:italic;font-weight:800;font-size:19px;min-height:48px;padding:0 30px;border:0;background:var(--red);color:#fff;cursor:pointer;clip-path:polygon(var(--cut) 0,100% 0,calc(100% - var(--cut)) 100%,0 100%);transition:background .12s,color .12s,transform .12s}
 button:hover:not(:disabled){transform:translateX(2px)}
 button:disabled{opacity:.35;cursor:not-allowed}
@@ -106,9 +110,13 @@ button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
 .stat small{color:var(--muted);font-size:13px}
 .stat.big{grid-column:span 3;--cut:16px;padding:10px 26px}
 .stat.big b{font-size:52px;color:var(--gold)}
-.hist{margin-top:16px}
+#sEnd .card{padding-block:22px}
+#sEnd .stat{padding-block:7px}
+.hist{margin-top:12px}
 .hist h3{font-style:italic;font-weight:800;font-size:20px;line-height:1.1;margin:0 0 6px}
-.hist .list{max-height:clamp(120px,19vh,240px);overflow:auto;background:var(--field)}
+.card.wide{width:min(680px,100%)}
+.hist .list.all{max-height:max(140px,calc(100vh - 300px))}
+.hist .list{overflow:auto;background:var(--field)}
 .hist .list:focus-visible{outline:2px solid var(--gold)}
 .hist table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
 .hist th{position:sticky;top:0;background:#2a2a35;color:var(--muted);font-size:13px;font-weight:500;text-align:left;padding:5px 12px}
@@ -117,12 +125,15 @@ button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
 .hist td.s{font-style:italic;font-weight:800}
 .hist tr.now td{background:#ff2a5533}
 .hist tr.top td.s{color:var(--gold)}
+.hist td:first-child{color:var(--muted);font-weight:700}
+.hist tr.now td:first-child{color:#fff}
+.hist tr.apart td{border-top:6px solid #17171e}
 .hist .note{margin:6px 0 0}
 .note{font-size:13px;color:var(--muted)}
 .ok{color:#2fd27a;font-weight:700}.bad{color:var(--red);font-weight:700}
 #loading{position:fixed;inset:0;display:grid;place-items:center;font-size:20px;font-style:italic;color:var(--muted)}
 @media(max-width:600px){.hs.stats-r span,.hs.stats-r i{display:none}.hs{padding:6px 16px}.timer{padding:2px 20px}}
-@media(max-width:480px){.stats,.two{grid-template-columns:repeat(2,minmax(0,1fr))}.hist th,.hist td{padding:5px 6px}.hist :is(th,td):nth-child(4){display:none}.stat.big{grid-column:span 2}.seg.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.stats,.two{grid-template-columns:repeat(2,minmax(0,1fr))}.hist th,.hist td{padding:5px 6px}.hist :is(th,td):is(:nth-child(5),:nth-child(6)){display:none}.stat.big{grid-column:span 2}.seg.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#banner.show,#hm.show{opacity:1}.pop{display:none}}
 </style>
 </head>
@@ -131,7 +142,7 @@ button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
 <div id="game"></div>
 <div id="hud" hidden>
   <div class="hs score slant"><span>Score</span><b id="hScore">0</b></div>
-  <div class="timer slant" id="hTimer"><span id="hTime">60.0</span></div>
+  <div class="timer slant" id="hTimer"><span id="hTime">0:00.0</span></div>
   <div class="hs stats-r slant"><span>Stage</span><b id="hStage">1</b><i></i><span>Hits</span><b id="hHits">0</b><i></i><span>Acc</span><b id="hAcc">–</b></div>
 </div>
 <div id="hp" hidden><div class="top">Health <span id="hpText"></span></div><div id="hpBar"></div></div>
@@ -147,7 +158,7 @@ button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
     <div class="field">
       <label id="diffLabel">Difficulty</label>
       <div class="seg" id="diffs" role="group" aria-labelledby="diffLabel"></div>
-      <p class="hint">Every cube you miss costs 25 health. Hit a cube dead centre for a critical hit (×1.5 points).</p>
+      <p class="hint">Play for as long as your health lasts: every cube you miss costs 25. Shoot the rainbow orb to get 75 back. Hit a cube dead centre for a critical hit (×1.5 points).</p>
     </div>
     <div class="field">
       <label id="timeLabel">Time of day</label>
@@ -176,6 +187,7 @@ button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
     <div class="row">
       <button id="bStart" disabled>Start round</button>
       <button class="alt" id="bTest" disabled>360 test</button>
+      <button class="alt" id="bResults" hidden>Back to results</button>
     </div>
     <p class="note" id="best"></p>
   </div>
@@ -194,14 +206,21 @@ button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
     <h2 id="endTitle">Round over</h2>
     <div class="stats" id="endStats"></div>
     <div class="hist" id="hist">
-      <h3>Your rounds <span id="histCount"></span></h3>
-      <div class="list" tabindex="0" role="region" aria-label="Your rounds"><table>
-        <thead><tr><th>Played</th><th>Level</th><th class="n">Time</th><th class="n">Hits</th><th class="n">Accuracy</th><th class="n">Score</th></tr></thead>
-        <tbody id="histRows"></tbody>
-      </table></div>
+      <h3>Your top 5</h3>
+      <div class="list"><table><thead><tr><th class="n">#</th><th>Played</th><th>Level</th><th class="n">Time</th><th class="n">Hits</th><th class="n">Accuracy</th><th class="n">Score</th></tr></thead><tbody id="topRows"></tbody></table></div>
+    </div>
+    <div class="row"><button id="bAgain">Play again</button><button class="alt" id="bSettings">Settings</button><button class="alt" id="bScores">View your scores</button></div>
+  </div>
+</div>
+
+<div class="screen" id="sScores" role="dialog" aria-labelledby="scoresTitle">
+  <div class="card wide">
+    <h2 id="scoresTitle">Your scores <span id="histCount"></span></h2>
+    <div class="hist">
+      <div class="list all" id="allList" tabindex="0" role="region" aria-label="All your scores"><table><thead><tr><th class="n">#</th><th>Played</th><th>Level</th><th class="n">Time</th><th class="n">Hits</th><th class="n">Accuracy</th><th class="n">Score</th></tr></thead><tbody id="allRows"></tbody></table></div>
       <p class="note" id="histNote">Your rounds are saved only in this browser. Clearing your browser data, resetting the browser or playing in a private window can erase this list. Nothing is stored anywhere else.</p>
     </div>
-    <div class="row"><button id="bAgain">Play again</button><button class="alt" id="bSettings">Settings</button></div>
+    <div class="row"><button id="bBack">Back</button></div>
   </div>
 </div>
 
@@ -210,7 +229,6 @@ button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
 {
 // ---- Tuning ----
 const CFG = {
-  roundTime: 60,        // seconds
   hitsPerStage: 10,     // shrink after this many hits
   startSize: 1.6,       // cube size at stage 1 (meters)
   shrink: 0.8,          // size multiplier per stage
@@ -225,6 +243,10 @@ const CFG = {
   spawnX: 0.38,         // spawn area around straight ahead: half width (radians)
   spawnY: 0.15,         // half height (radians)
   spawnUp: 0.15,        // how far its middle sits above eye level (radians)
+  boostEvery: [10, 20], // seconds between two rainbow orbs (random in this range)
+  boostLife: 3,         // seconds an orb stays
+  boostSize: [1.6 * 0.8 ** 2, 0.3], // starts as big as a stage 3 cube, ends small (meters)
+  boostHp: 75,          // health you get back
   critZone: 0.2,       // crit if the shot passes within this × cube size of its centre
   critMult: 1.5,       // points multiplier for a crit
 };
@@ -239,6 +261,9 @@ const DIFFS = [
   { id: 'hard', name: 'Hard', hp: 150 },
 ];
 const HP_BLOCK = 25;
+
+// 42 → "0:42"; with tenths: "0:42.3"
+const clock = (sec, tenths) => { const d = Math.floor(sec * 10 + 1e-6), r = Math.floor(d / 10) % 60; return `${Math.floor(d / 600)}:${String(r).padStart(2, '0')}` + (tenths ? '.' + d % 10 : ''); };
 
 // Time of day: sky from overhead to horizon, light, and how bright self-lit things look.
 // orb is the sun or moon: [azimuth, elevation] in degrees (0 = straight ahead, positive = right)
@@ -579,6 +604,34 @@ function start(saved){
     }, 128, 128),
     transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
   });
+  // Rainbow orb: a glowing ball that drifts between the cubes; shoot it to get health back
+  const boostMat = new THREE.ShaderMaterial({
+    uniforms: { t: { value: 0 } },
+    vertexShader: 'varying vec3 vN, vV, vP; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.0); vP = position; vN = normalMatrix * normal; vV = -p.xyz; gl_Position = projectionMatrix * p; }',
+    fragmentShader: `
+      uniform float t; varying vec3 vN, vV, vP;
+      vec3 hue(float h){ return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
+      void main(){
+        float face = abs(dot(normalize(vN), normalize(vV)));
+        vec3 col = hue(vP.y * 0.8 + 0.18 * sin(vP.x * 5.0 + t * 3.0) + t * 0.55);
+        col = mix(col, vec3(1.0), 0.18 + 0.65 * pow(1.0 - face, 2.0) + 0.25 * pow(face, 10.0));
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  const boostBody = new THREE.Mesh(new THREE.SphereGeometry(0.5, 40, 28), boostMat);
+  const boostGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: textTex((c, w, h) => {
+      const gr = c.createRadialGradient(w / 2, h / 2, w * 0.14, w / 2, h / 2, w / 2);
+      [[0, '255,255,255,.95'], [0.16, '255,90,120,.7'], [0.32, '255,205,70,.55'], [0.48, '90,240,140,.42'], [0.64, '80,170,255,.32'], [0.82, '180,90,255,.16'], [1, '180,90,255,0']].forEach(([k, v]) => gr.addColorStop(k, `rgba(${v})`));
+      c.fillStyle = gr; c.fillRect(0, 0, w, h);
+    }, 256, 256),
+    transparent: true, depthWrite: false, fog: false,
+  }));
+  boostGlow.scale.setScalar(2.9);
+  const boostMesh = new THREE.Group(); boostMesh.add(boostGlow, boostBody); boostMesh.visible = false; scene.add(boostMesh);
+  const sparkGeo = new THREE.SphereGeometry(0.09, 10, 8);
+  const sparkMats = ['#ff4d6d', '#ffb02e', '#ffe94d', '#4dff9a', '#4db8ff', '#b06bff'].map(c => new THREE.MeshBasicMaterial({ color: c }));
+
   // Swap a coin's look from gold to hologram; k runs from 0 to 1 over its life
   function ghostCoin(q, k){
     if (!q.ghost) {
@@ -870,6 +923,40 @@ function start(saved){
     targets.push({ mesh, size, baseY: pos.y, born: g.t, life: lifeNow(), spin: (Math.random() - 0.5) * 1.6, ph: Math.random() * 6.3 });
   }
 
+  // The orb crosses the spawn area in a wave, from one side to the other
+  let boost = null;
+  const boostWait = () => CFG.boostEvery[0] + Math.random() * (CFG.boostEvery[1] - CFG.boostEvery[0]);
+  function startBoost(){
+    boost = { born: g.t, side: Math.random() < 0.5 ? -1 : 1, ph: Math.random() * 6.3 };
+    g.nextBoost = g.t + boostWait();
+    tone(1100, 0.35, 'sine', 0.05); setTimeout(() => tone(1650, 0.4, 'sine', 0.04), 90);
+  }
+  function endBoost(){ boost = null; boostMesh.visible = false; }
+  function updateBoost(){
+    if (!boost && g.t >= g.nextBoost) startBoost();
+    if (!boost) return;
+    const age = g.t - boost.born, k = age / CFG.boostLife;
+    if (k >= 1) { endBoost(); return; }
+    const [a, b] = CFG.boostSize, size = a + (b - a) * k, d = 11;
+    const az = boost.side * (2 * k - 1) * CFG.spawnX * 0.9, el = CFG.spawnUp + Math.sin(k * 7 + boost.ph) * CFG.spawnY * 0.8;
+    boostMesh.position.set(Math.sin(az) * Math.cos(el) * d, Math.max(size * 0.5 + 0.4, camera.position.y + Math.sin(el) * d), -Math.cos(az) * Math.cos(el) * d);
+    boostMesh.scale.setScalar(Math.max(0.001, size * Math.min(1, age / 0.18, (CFG.boostLife - age) / 0.15)));
+    boostMat.uniforms.t.value = age; boostMesh.visible = true;
+  }
+  function hitBoost(){
+    const p = boostMesh.position.clone(), before = g.hp;
+    g.hp = Math.min(g.maxHp, g.hp + CFG.boostHp);
+    for (let i = 0; i < 24; i++) {
+      const c = new THREE.Mesh(sparkGeo, sparkMats[i % sparkMats.length]); c.position.copy(p);
+      addPart(c, rnd().multiplyScalar(4 + Math.random() * 5), 0.6 + Math.random() * 0.4, { grav: 5, drag: 1.5 });
+    }
+    popup(p, g.hp > before ? `+${g.hp - before} HP` : 'FULL HEALTH', 'heal');
+    renderHp();
+    [...$('hpBar').children].slice(before / HP_BLOCK, g.hp / HP_BLOCK).forEach(el => { el.classList.add('heal'); setTimeout(() => el.classList.remove('heal'), 500); });
+    [660, 880, 1320].forEach((f, i) => setTimeout(() => tone(f, 0.25, 'triangle', 0.09), i * 80));
+    endBoost(); hitmarker(false); cheer = Math.max(cheer, 0.6);
+  }
+
   function removeTarget(t){
     scene.remove(t.mesh);
     targets = targets.filter(x => x !== t);
@@ -907,7 +994,7 @@ function start(saved){
     const v = p.clone().project(camera);
     if (v.z > 1) return;
     const el = document.createElement('div');
-    el.className = crit ? 'pop crit' : 'pop'; el.textContent = text;
+    el.className = crit === 'heal' ? 'pop heal' : crit ? 'pop crit' : 'pop'; el.textContent = text;
     el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
     document.body.appendChild(el); setTimeout(() => el.remove(), 700);
   }
@@ -925,7 +1012,7 @@ function start(saved){
   }
 
   // ---- Screens ----
-  function show(id){ ['sSet', 'sPause', 'sEnd'].forEach(s => $(s).classList.toggle('on', s === id)); }
+  function show(id){ ['sSet', 'sPause', 'sEnd', 'sScores'].forEach(s => $(s).classList.toggle('on', s === id)); }
 
   function renderDiffs(){
     $('diffs').innerHTML = DIFFS.map(x =>
@@ -961,7 +1048,9 @@ function start(saved){
     $('hpText').textContent = `${g.hp} / ${g.maxHp}`;
   }
 
+  let endHolo = null; // hologram text of the last finished round; set once there are results to go back to
   function openSettings(){
+    $('bResults').hidden = !endHolo;
     const gm = game();
     renderDiffs(); renderTimes();
     $('iSens').value = S.sens[S.game] ?? '';
@@ -976,10 +1065,15 @@ function start(saved){
     drawHolo('AIM TRAINER', 'READY', gm.name);
   }
 
+  function backToResults(){
+    mode = 'end'; drawHolo(...endHolo);
+    show('sEnd'); ($('bAgain').disabled ? $('bSettings') : $('bAgain')).focus();
+  }
+
   function updateReadout(){
     $('fovVal').textContent = S.fov;
     const dpc = degPerCount(), dpi = num(S.dpi);
-    $('bStart').disabled = $('bTest').disabled = !dpc;
+    $('bStart').disabled = $('bTest').disabled = $('bAgain').disabled = !dpc;
     if (!dpc) { $('cm360').textContent = '–'; $('degc').textContent = 'Enter your sensitivity'; return; }
     const cm = dpi ? 360 / (dpi * dpc) * 2.54 : null;
     $('cm360').textContent = cm ? cm.toFixed(1) + ' cm/360' : (+dpc.toPrecision(4)) + '° per count';
@@ -1025,10 +1119,10 @@ function start(saved){
 
   // ---- Flow ----
   function newRound(){
-    targets.slice().forEach(removeTarget);
+    targets.slice().forEach(removeTarget); endBoost();
     marker.visible = false; $('test').hidden = true;
     const hp = diff().hp;
-    g = { t: 0, left: CFG.roundTime, hits: 0, shots: 0, expired: 0, score: 0, rts: [], crits: 0, nextSpawn: 0, lastStage: 0, hp, maxHp: hp, dead: false };
+    g = { t: 0, nextBoost: boostWait(), hits: 0, shots: 0, expired: 0, score: 0, rts: [], crits: 0, nextSpawn: 0, lastStage: 0, hp, maxHp: hp, dead: false };
     yaw = 0; pitch = 0.08;
     mode = 'play'; show(null);
     $('hud').hidden = $('hp').hidden = false; $('cross').hidden = cursorMode;
@@ -1037,7 +1131,7 @@ function start(saved){
   }
 
   function start360(){
-    targets.slice().forEach(removeTarget);
+    targets.slice().forEach(removeTarget); endBoost();
     mode = 'test'; show(null);
     yaw = 0; pitch = 0.08; testYaw = 0; testCounts = 0; renderCounts();
     marker.visible = true; $('test').hidden = false; $('hud').hidden = $('hp').hidden = true; $('cross').hidden = false;
@@ -1055,42 +1149,58 @@ function start(saved){
   let rounds = Array.isArray(saved0) ? saved0 : [];
   function keepRound(acc){
     if (!g.shots) return; // quit without playing
-    const r = { at: Date.now(), diff: diff().id, sec: Math.min(CFG.roundTime, Math.round(g.t)), hits: g.hits, acc, score: g.score };
+    const r = { at: Date.now(), diff: diff().id, sec: Math.round(g.t), hits: g.hits, acc, score: g.score };
     const other = store.get('rounds', []); // another tab may have added rounds
-    rounds = [r, ...(Array.isArray(other) && other.length >= rounds.length ? other : rounds)].slice(0, 1000);
+    rounds = [r, ...(Array.isArray(other) && other.length >= rounds.length ? other : rounds)];
+    // Full? Drop the lowest score, never the round just played
+    while (rounds.length > 1000) rounds.splice(rounds.indexOf(rounds.slice(1).reduce((a, b) => b.score <= a.score ? b : a)), 1);
     if (!store.set('rounds', rounds)) $('histNote').textContent = 'This browser does not allow saving, so this list is gone when you close the page. Nothing is stored anywhere else.';
     return r;
   }
-  function renderRounds(now){
-    $('hist').hidden = !rounds.length;
-    $('histCount').textContent = `(${rounds.length})`;
-    const tops = Object.fromEntries(DIFFS.map(x => [x.id, Math.max(0, ...rounds.filter(r => r.diff === x.id).map(r => r.score))]));
-    $('histRows').replaceChildren(...rounds.map(r => {
-      const tr = document.createElement('tr');
-      tr.classList.toggle('now', r === now); tr.classList.toggle('top', r.score > 0 && r.score === tops[r.diff]);
-      const when = new Date(r.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-      [[when], [DIFFS.find(x => x.id === r.diff)?.name ?? '–'], [r.sec + ' s', 'n'], [r.hits, 'n'], [r.acc + '%', 'n'], [r.score, 'n s']].forEach(([v, c]) => {
-        const td = document.createElement('td'); td.textContent = v; if (c) td.className = c; tr.append(td);
-      });
-      return tr;
-    }));
-    $('hist').querySelector('.list').scrollTop = 0;
+  // Ranked by score, best first; on a tie the oldest round keeps the higher place
+  const ranked = () => rounds.map((r, i) => ({ r, i })).sort((a, b) => b.r.score - a.r.score || b.i - a.i).map(x => x.r);
+  function scoreRow(r, rank, now){
+    const tr = document.createElement('tr');
+    tr.classList.toggle('now', r === now); tr.classList.toggle('top', rank === 1);
+    const when = new Date(r.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    [[rank, 'n'], [when], [DIFFS.find(x => x.id === r.diff)?.name ?? '–'], [clock(r.sec), 'n'], [r.hits, 'n'], [r.acc + '%', 'n'], [r.score, 'n s']].forEach(([v, c]) => {
+      const td = document.createElement('td'); td.textContent = v; if (c) td.className = c; tr.append(td);
+    });
+    return tr;
   }
+  let lastRound = null;
+  // End screen: the top 5, plus the round just played below it when it did not make the top 5
+  function renderTop(now){
+    lastRound = now;
+    $('hist').hidden = $('bScores').hidden = !rounds.length;
+    const list = ranked(), rows = list.slice(0, 5).map((r, i) => scoreRow(r, i + 1, now)), at = list.indexOf(now);
+    if (at >= 5) { const tr = scoreRow(now, at + 1, now); tr.classList.add('apart'); rows.push(tr); }
+    $('topRows').replaceChildren(...rows);
+  }
+  function openScores(){
+    $('histCount').textContent = `(${rounds.length})`;
+    $('allRows').replaceChildren(...ranked().map((r, i) => scoreRow(r, i + 1, lastRound)));
+    show('sScores'); $('allList').scrollTop = 0; $('bBack').focus();
+  }
+  function closeScores(){ show('sEnd'); $('bScores').focus(); }
+  $('bScores').addEventListener('click', openScores);
+  $('bBack').addEventListener('click', closeScores);
 
   function endRound(){
     mode = 'end';
     if (document.pointerLockElement) document.exitPointerLock();
-    targets.slice().forEach(removeTarget);
+    targets.slice().forEach(removeTarget); endBoost();
     const acc = g.shots ? Math.round(100 * g.hits / g.shots) : 0;
     const rt = g.rts.length ? Math.round(1000 * g.rts.reduce((a, b) => a + b, 0) / g.rts.length) : 0;
     const best = store.get(bestKey(), 0);
     const record = g.score > best;
     if (record) store.set(bestKey(), g.score);
-    $('endTitle').textContent = record ? 'New best!' : g.dead ? 'Out of health' : 'Time is up';
-    drawHolo(record ? 'NEW BEST' : g.dead ? 'GAME OVER' : 'FINAL SCORE', String(g.score), `${g.hits} hits · ${acc}%`);
+    $('endTitle').textContent = record ? 'New best!' : g.dead ? 'Out of health' : 'Round over';
+    endHolo = [record ? 'NEW BEST' : g.dead ? 'GAME OVER' : 'FINAL SCORE', String(g.score), `${g.hits} hits · ${acc}%`];
+    drawHolo(...endHolo);
     const rows = [
       ['big', g.score, `score on ${diff().name.toLowerCase()} · ` + (record ? 'new best' : `best ${best}`)],
-      ['', g.dead ? Math.round(g.t) + ' s' : `${g.hp}`, g.dead ? 'survived' : 'health left'],
+      ['', clock(g.t), 'time survived'],
       ['', g.hits, 'hits'],
       ['', acc + '%', 'accuracy'],
       ['', rt ? rt + ' ms' : '–', 'avg. reaction time'],
@@ -1100,7 +1210,7 @@ function start(saved){
       ['', g.expired, 'escaped'],
     ];
     $('endStats').innerHTML = rows.map(([c, v, l]) => `<div class="stat ${c}${c ? ' slant' : ''}"><b>${v}</b><small>${l}</small></div>`).join('');
-    renderRounds(keepRound(acc));
+    renderTop(keepRound(acc));
     $('hud').hidden = $('hp').hidden = true; $('cross').hidden = true;
     show('sEnd');
     $('bAgain').focus();
@@ -1114,13 +1224,12 @@ function start(saved){
   function resume(){ mode = 'play'; show(null); lock(); }
 
   function updateHud(){
-    $('hTime').textContent = Math.max(0, g.left).toFixed(1);
-    $('hTimer').classList.toggle('low', g.left <= 10);
+    $('hTime').textContent = clock(g.t, true);
     $('hScore').textContent = g.score;
     $('hStage').textContent = stage() + 1;
     $('hHits').textContent = g.hits;
     $('hAcc').textContent = g.shots ? Math.round(100 * g.hits / g.shots) + '%' : '–';
-    drawHolo(`STAGE ${stage() + 1}`, String(g.score), `${Math.ceil(Math.max(0, g.left))} sec`);
+    drawHolo(`STAGE ${stage() + 1}`, String(g.score), clock(g.t));
   }
 
   let bannerT = 0;
@@ -1144,6 +1253,11 @@ function start(saved){
     g.shots++; fireGun();
     ray.setFromCamera(cursorMode ? mouse : new THREE.Vector2(0, 0), camera);
     const hit = ray.intersectObjects(targets.map(t => t.mesh), true)[0];
+    if (boost) { // a shot at the orb does not count for accuracy
+      boostMesh.updateMatrixWorld();
+      const o = ray.intersectObject(boostBody)[0];
+      if (o && (!hit || o.distance < hit.distance)) { g.shots--; hitBoost(); updateHud(); return; }
+    }
     const t = hit && targets.find(x => { let o = hit.object; while (o && o !== x.mesh) o = o.parent; return !!o; });
     if (t) {
       const rt = g.t - t.born;
@@ -1174,6 +1288,7 @@ function start(saved){
   $('bTest').addEventListener('click', start360);
   $('bAgain').addEventListener('click', newRound);
   $('bSettings').addEventListener('click', openSettings);
+  $('bResults').addEventListener('click', backToResults);
   $('bResume').addEventListener('click', resume);
   $('bQuit').addEventListener('click', endRound);
 
@@ -1210,7 +1325,9 @@ function start(saved){
   });
   renderer.domElement.addEventListener('mousedown', e => { if (e.button !== 0) return; if (!locked) setMouse(e); shoot(); });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && cursorMode && (mode === 'play' || mode === 'test')) pause();
+    if (e.key === 'Escape' && $('sScores').classList.contains('on')) closeScores();
+    else if (e.key === 'Escape' && mode === 'menu' && endHolo) backToResults();
+    else if (e.key === 'Escape' && cursorMode && (mode === 'play' || mode === 'test')) pause();
     if ((e.key === 'k' || e.key === 'K') && mode === 'test') calibrate();
     if ((e.key === 'r' || e.key === 'R') && mode === 'test') { testYaw = 0; testCounts = 0; yaw = 0; $('tDeg').textContent = '0.0°'; renderCounts(); drawHolo('360-TEST', '0.0°', game().name); }
     if ((e.key === 'p' || e.key === 'P') && mode === 'play') { if (document.pointerLockElement) document.exitPointerLock(); else pause(); }
@@ -1218,7 +1335,7 @@ function start(saved){
   addEventListener('blur', () => { if (mode === 'play' || mode === 'test') { if (document.pointerLockElement) document.exitPointerLock(); pause(); } });
 
   // Local test hook (only on 127.0.0.1)
-  if (location.hostname === '127.0.0.1') window.__aim = { get targets(){ return targets; }, camera, scene, renderer, GUN, gun, get g(){ return g; }, S, degPerCount };
+  if (location.hostname === '127.0.0.1') window.__aim = { get targets(){ return targets; }, camera, scene, renderer, get boost(){ return boost; }, boostMesh, GUN, gun, get g(){ return g; }, S, degPerCount };
 
   // ---- Loop ----
   function resize(){
@@ -1238,10 +1355,11 @@ function start(saved){
   function frame(now){
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (mode === 'play') {
-      g.t += dt; g.left -= dt;
+      g.t += dt;
       if (targets.length === 0 || (g.t >= g.nextSpawn && targets.length < CFG.maxTargets)) {
         spawn(); g.nextSpawn = g.t + intervalNow();
       }
+      updateBoost();
       for (const t of targets.slice()) {
         const age = g.t - t.born;
         // Pop in with a little overshoot, gently bob, shrink away at the end of its life
@@ -1257,10 +1375,9 @@ function start(saved){
         }
       }
       if (g.hp <= 0) { g.dead = true; updateHud(); endRound(); }
-      else if (g.left <= 0) { g.left = 0; updateHud(); endRound(); }
       else {
-        $('hTime').textContent = g.left.toFixed(1);
-        if (Math.ceil(g.left) !== Math.ceil(g.left + dt)) updateHud();
+        $('hTime').textContent = clock(g.t, true);
+        if (Math.floor(g.t) !== Math.floor(g.t - dt)) updateHud();
       }
     }
     for (const q of parts.slice()) {
