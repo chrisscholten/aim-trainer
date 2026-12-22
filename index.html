@@ -277,12 +277,13 @@ const HP_BLOCK = 25;
 const clock = (sec, tenths) => { const d = Math.floor(sec * 10 + 1e-6), r = Math.floor(d / 10) % 60; return `${Math.floor(d / 600)}:${String(r).padStart(2, '0')}` + (tenths ? '.' + d % 10 : ''); };
 
 // Time of day: sky from overhead to horizon, light, and how bright self-lit things look.
+// haze is the mist around the stands: [colour, how thick the drifting smoke is].
 // orb is the sun or moon: [azimuth, elevation] in degrees (0 = straight ahead, positive = right)
 const TIMES = [
-  { id: 'morning', name: 'Morning', sky: ['#3a70bd', '#76a9dd', '#f5bd98'], ground: '#9a9a86', hemi: ['#e6efff', '#a08c78', 0.62], sun: ['#ffd2a0', 0.7], orb: [-52, 25], orbCol: '#fff0cc', orbSize: 16, stars: 0, glow: 0.92, env: 1.25, holo: 0.78 },
-  { id: 'day', name: 'Day', sky: ['#1f63d6', '#4f97f0', '#a6cdf5'], ground: '#8f9a80', hemi: ['#ffffff', '#a89a86', 0.7], sun: ['#fff3df', 0.75], orb: [60, 58], orbCol: '#ffffff', orbSize: 14, stars: 0, glow: 1, env: 1.35, holo: 0.8 },
-  { id: 'evening', name: 'Evening', sky: ['#2b2560', '#a34a86', '#ff9a5c'], ground: '#5f4a55', hemi: ['#d99ac0', '#6a4250', 0.55], sun: ['#ff9a58', 0.65], orb: [48, 24], orbCol: '#ffc27a', orbSize: 20, stars: 0.25, glow: 0.8, env: 1.15, holo: 0.56 },
-  { id: 'night', name: 'Night', sky: ['#04060f', '#0b1230', '#1c2750'], ground: '#161b30', hemi: ['#8ea2e6', '#23263f', 0.42], sun: ['#b8caff', 0.32], orb: [-46, 34], orbCol: '#eef2ff', orbSize: 10, stars: 1, glow: 0.55, env: 0.95, holo: 0.42 },
+  { id: 'morning', name: 'Morning', sky: ['#3a70bd', '#76a9dd', '#f5bd98'], ground: '#9a9a86', hemi: ['#e6efff', '#a08c78', 0.62], sun: ['#ffd2a0', 0.7], orb: [-52, 25], orbCol: '#fff0cc', orbSize: 16, stars: 0, haze: ['#c3cde2', 0.48], glow: 0.92, env: 1.25, holo: 0.78 },
+  { id: 'day', name: 'Day', sky: ['#1f63d6', '#4f97f0', '#a6cdf5'], ground: '#8f9a80', hemi: ['#ffffff', '#a89a86', 0.7], sun: ['#fff3df', 0.75], orb: [60, 58], orbCol: '#ffffff', orbSize: 14, stars: 0, haze: ['#bcd8f5', 0.42], glow: 1, env: 1.35, holo: 0.8 },
+  { id: 'evening', name: 'Evening', sky: ['#2b2560', '#a34a86', '#ff9a5c'], ground: '#5f4a55', hemi: ['#d99ac0', '#6a4250', 0.55], sun: ['#ff9a58', 0.65], orb: [48, 24], orbCol: '#ffc27a', orbSize: 20, stars: 0.25, haze: ['#c0708a', 0.4], glow: 0.8, env: 1.15, holo: 0.56 },
+  { id: 'night', name: 'Night', sky: ['#04060f', '#0b1230', '#1c2750'], ground: '#161b30', hemi: ['#8ea2e6', '#23263f', 0.42], sun: ['#b8caff', 0.32], orb: [-46, 34], orbCol: '#eef2ff', orbSize: 10, stars: 1, haze: ['#27335f', 0.45], glow: 0.55, env: 0.95, holo: 0.42 },
 ];
 
 const $ = id => document.getElementById(id);
@@ -319,7 +320,10 @@ function start(saved){
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#ffd7e8');
-  scene.fog = new THREE.Fog('#ffd7e8', 60, 140);
+  // Mist: nothing within 28 m (the cubes stay crisp), the stands at 78 m and beyond fade into it.
+  // Measured as true distance, not depth, so it does not change when you turn.
+  scene.fog = new THREE.Fog('#ffd7e8', 28, 122);
+  THREE.ShaderChunk.fog_vertex = THREE.ShaderChunk.fog_vertex.replace(/-\s*mvPosition\.z/, 'length( mvPosition.xyz )');
 
   const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 300);
   camera.rotation.order = 'YXZ';
@@ -368,29 +372,29 @@ function start(saved){
   scene.add(orb);
 
   // Ground outside, and the round arena floor with painted rings and spokes
-  const FLOOR_R = 24;
+  const FLOOR_R = 50;
   const flat = (geo, m, y) => { const f = new THREE.Mesh(geo, m); f.rotation.x = -Math.PI / 2; f.position.y = y; f.receiveShadow = true; scene.add(f); return f; };
   const groundMat = mat('#8f9a80', { roughness: 1 });
   flat(new THREE.CircleGeometry(158, 64), groundMat, -0.4);
   flat(new THREE.CircleGeometry(FLOOR_R, 96), mat('#a39b90', { roughness: 0.95 }), 0);
-  [[2.2, 2.7, '#ff2a55'], [5.5, 5.8, '#ffd700'], [13, 13.25, '#ffffff'], [20.5, 21.5, '#ff2a55']].forEach(([a, b, c]) => flat(new THREE.RingGeometry(a, b, 96), mat(c, { roughness: 0.7 }), 0.02));
-  for (let i = 0; i < 16; i++) flat(new THREE.RingGeometry(13.25, 20.5, 1, 1, i * Math.PI / 8 - 0.008, 0.016), mat(i % 2 ? '#ffffff' : '#ffd700', { roughness: 0.7 }), 0.02);
+  [[2.2, 2.7, '#ff2a55'], [5.5, 5.8, '#ffd700'], [13, 13.25, '#ffffff'], [27, 27.4, '#ffffff'], [44, 46, '#ff2a55']].forEach(([a, b, c]) => flat(new THREE.RingGeometry(a, b, 96), mat(c, { roughness: 0.7 }), 0.02));
+  for (let i = 0; i < 16; i++) flat(new THREE.RingGeometry(27.4, 44, 1, 1, i * Math.PI / 8 - 0.006, 0.012), mat(i % 2 ? '#ffffff' : '#ffd700', { roughness: 0.7 }), 0.02);
   // Low round wall along the edge
   const tube = (r, y0, y1, m) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, y1 - y0, 128, 1, true), m); c.position.y = (y0 + y1) / 2; return c; };
-  scene.add(tube(FLOOR_R, -0.4, 0.9, mat('#f1edf2', { side: THREE.DoubleSide })));
-  flat(new THREE.RingGeometry(FLOOR_R - 0.15, FLOOR_R + 0.35, 128), mat('#ff2a55'), 0.9);
+  scene.add(tube(FLOOR_R, -0.4, 1.2, mat('#f1edf2', { side: THREE.DoubleSide })));
+  flat(new THREE.RingGeometry(FLOOR_R - 0.15, FLOOR_R + 0.35, 128), mat('#ff2a55'), 1.2);
 
   // Round stands floating in the air: stepped seating on a smooth hull, nothing touches the ground
   const stands = new THREE.Group(); scene.add(stands);
-  const ROWS = 6, ROW_R = 34, ROW_D = 2, ROW_H = 1.3, ROW_Y = 8.4;
-  const seatCols = ['#ffffff', '#ff2a55', '#2a2433', '#ffd700', '#ffffff', '#ff2a55'];
+  const ROWS = 8, ROW_R = 78, ROW_D = 2, ROW_H = 1.3, ROW_Y = 9;
+  const seatCols = ['#ffffff', '#ff2a55', '#2a2433', '#ffd700', '#ffffff', '#ff2a55', '#2a2433', '#ffd700'];
   for (let i = 0; i < ROWS; i++) {
     const r = ROW_R + i * ROW_D, y = ROW_Y + i * ROW_H, m = mat(seatCols[i], { side: THREE.DoubleSide });
     stands.add(tube(r, y, y + ROW_H, m));
     const top = new THREE.Mesh(new THREE.RingGeometry(r, r + ROW_D, 128), m);
     top.rotation.x = -Math.PI / 2; top.position.y = y + ROW_H; stands.add(top);
   }
-  const hullPts = new THREE.SplineCurve([[33.4, 8.5], [33.7, 7.3], [36.5, 6.4], [41, 7.4], [45, 11], [46.2, 16.2]].map(p => new THREE.Vector2(...p))).getPoints(28);
+  const hullPts = new THREE.SplineCurve([[77.4, 9.1], [77.7, 7.6], [81, 6.4], [87, 7.6], [92.5, 12.5], [94.2, 19.4]].map(p => new THREE.Vector2(...p))).getPoints(28);
   stands.add(new THREE.Mesh(new THREE.LatheGeometry(hullPts, 128), mat('#d9d2de', { side: THREE.DoubleSide, roughness: 0.6 })));
   // Soft shadow on the ground below, so you can see they hover
   const shadeTex = textTex((c, w, h) => {
@@ -398,12 +402,12 @@ function start(saved){
     gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.35, 'rgba(0,0,0,.5)'); gr.addColorStop(0.65, 'rgba(0,0,0,.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = gr; c.fillRect(0, 0, w, h);
   }, 512, 512);
-  flat(new THREE.RingGeometry(FLOOR_R + 0.4, 54, 96), new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false }), -0.37);
+  flat(new THREE.RingGeometry(FLOOR_R + 0.4, 108, 96), new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false }), -0.3).renderOrder = -0.8;
 
   // Crowd: one instanced mesh of simple figures that bounce, and go wild on a stage-up
   const fans = [];
   for (let i = 0; i < ROWS; i++) {
-    const r = ROW_R + i * ROW_D + 0.6, n = Math.floor(2 * Math.PI * r / 0.85);
+    const r = ROW_R + i * ROW_D + 0.6, n = Math.floor(2 * Math.PI * r);
     for (let k = 0; k < n; k++) {
       if (Math.random() < 0.3) continue;
       const a = (k + (Math.random() - 0.5) * 0.35) / n * Math.PI * 2;
@@ -411,18 +415,19 @@ function start(saved){
     }
   }
   const fanCols = ['#ff2a55', '#ffd700', '#ffffff', '#2a2433', '#4fa3ff', '#ff7a3d'].map(c => new THREE.Color(c));
-  const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(0.45, 0.9, 0.35), new THREE.MeshStandardMaterial({ roughness: 0.9 }), fans.length);
+  const crowd = new THREE.InstancedMesh(new THREE.BoxGeometry(0.6, 1, 0.4), new THREE.MeshStandardMaterial({ roughness: 0.9 }), fans.length);
   crowd.frustumCulled = false; // the ring is all around the player
-  const dummy = new THREE.Object3D();
-  fans.forEach((f, i) => crowd.setColorAt(i, fanCols[Math.floor(Math.random() * fanCols.length)]));
+  const dummy = new THREE.Object3D(), fanM = crowd.instanceMatrix.array;
+  fans.forEach((f, i) => {
+    crowd.setColorAt(i, fanCols[Math.floor(Math.random() * fanCols.length)]);
+    dummy.position.set(f.x, f.y, f.z); dummy.rotation.set(0, f.r, 0); dummy.updateMatrix(); crowd.setMatrixAt(i, dummy.matrix);
+  });
   stands.add(crowd);
   let cheer = 0; // 0 = calm, 1 = full stadium jumping
   function updateCrowd(t){
-    const amp = 0.06 + cheer * 0.45;
-    fans.forEach((f, i) => {
-      dummy.position.set(f.x, f.y + Math.max(0, Math.sin(t * f.sp + f.ph)) * amp, f.z);
-      dummy.rotation.set(0, f.r, 0); dummy.updateMatrix(); crowd.setMatrixAt(i, dummy.matrix);
-    });
+    const amp = 0.08 + cheer * 0.7;
+    // Only the height changes, so write just that number of each figure's matrix
+    for (let i = 0; i < fans.length; i++) { const f = fans[i]; fanM[i * 16 + 13] = f.y + Math.max(0, Math.sin(t * f.sp + f.ph)) * amp; }
     crowd.instanceMatrix.needsUpdate = true;
   }
   updateCrowd(0);
@@ -437,9 +442,31 @@ function start(saved){
     c.fillStyle = '#ffd700'; star(c, w - 120, h / 2 - 12, 52, 22);
   };
   const bannerTex = textTex(drawBanner);
-  bannerTex.wrapS = THREE.RepeatWrapping; bannerTex.repeat.x = -30;
+  bannerTex.wrapS = THREE.RepeatWrapping; bannerTex.repeat.x = -48;
   const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex, side: THREE.BackSide });
-  stands.add(tube(33.3, 8.1, 9.8, bannerMat));
+  stands.add(tube(77.3, 8.6, 11, bannerMat));
+
+  // Stage smoke: a slow drifting veil all around, between the player and the stands
+  const smokeMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.BackSide,
+    uniforms: { t: { value: 0 }, col: { value: new THREE.Color('#fff') }, amt: { value: 0.4 } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }',
+    fragmentShader: `
+      uniform float t, amt; uniform vec3 col; varying vec3 vP;
+      float hash(vec3 p){ p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float noise(vec3 x){
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+      }
+      void main(){
+        vec3 p = vP * vec3(0.045, 0.1, 0.045) + vec3(t * 0.05, -t * 0.02, t * 0.03) + 40.0;
+        float n = 0.55 * noise(p) + 0.3 * noise(p * 2.1) + 0.15 * noise(p * 4.3);
+        float h = smoothstep(-0.5, 5.0, vP.y) * (1.0 - smoothstep(11.0, 27.0, vP.y));
+        gl_FragColor = vec4(col, amt * h * mix(0.35, 1.35, smoothstep(0.25, 0.75, n)));
+      }`,
+  });
+  const smoke = tube(66, -0.4, 28, smokeMat); smoke.renderOrder = -0.5; scene.add(smoke);
 
   // Hologram score screen: a tall, soft white screen of light behind the stands, made of CRT phosphor dots.
   // The canvas is a mask: where it holds text the light is left out, so you see the arena through the letters.
@@ -475,7 +502,7 @@ function start(saved){
       }`,
   });
   const holo = new THREE.Mesh(new THREE.PlaneGeometry(HOLO_W * HOLO_CELL, HOLO_H * HOLO_CELL), holoMat);
-  holo.position.set(0, 23, -52); scene.add(holo);
+  holo.scale.setScalar(2.15); holo.position.set(0, 47.5, -112); scene.add(holo);
   stars.renderOrder = orb.renderOrder = -1; // sky first, so the screen's light lies over it
 
   let holoText = ['AIM TRAINER', 'READY', 'THE FINALS'];
@@ -501,7 +528,7 @@ function start(saved){
     const c = skyCanvas.getContext('2d'), gr = c.createLinearGradient(0, 0, 0, 512);
     gr.addColorStop(0, top); gr.addColorStop(0.34, mid); gr.addColorStop(0.495, low); gr.addColorStop(1, low);
     c.fillStyle = gr; c.fillRect(0, 0, 4, 512); skyTex.needsUpdate = true;
-    scene.background.set(low); scene.fog.color.set(low);
+    scene.background.set(low); scene.fog.color.set(d.haze[0]); smokeMat.uniforms.col.value.set(d.haze[0]).lerp(new THREE.Color('#ffffff'), 0.12); smokeMat.uniforms.amt.value = d.haze[1];
     hemi.color.set(d.hemi[0]); hemi.groundColor.set(d.hemi[1]); hemi.intensity = d.hemi[2];
     sun.color.set(d.sun[0]); sun.intensity = d.sun[1];
     const az = d.orb[0] * Math.PI / 180, el = d.orb[1] * Math.PI / 180;
@@ -1471,7 +1498,7 @@ function start(saved){
     const ts = now / 1000;
     cheer = Math.max(0, cheer - dt * 0.45);
     updateCrowd(ts);
-    if (!calm) { stands.position.y = Math.sin(ts * 0.6) * 0.15; holoMat.uniforms.t.value = ts % 1000; }
+    if (!calm) { stands.position.y = Math.sin(ts * 0.6) * 0.15; holoMat.uniforms.t.value = ts % 1000; smokeMat.uniforms.t.value = ts % 1000; }
     bannerTex.offset.x = (bannerTex.offset.x + dt * 0.05) % 1;
     if (mode === 'menu' || mode === 'end') { yaw = Math.sin(now / 4000) * 0.25; pitch = 0.12; }
     camera.rotation.set(pitch, yaw, 0);
