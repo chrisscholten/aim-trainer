@@ -69,6 +69,12 @@ canvas{display:block}
 /* Screens */
 .screen{position:fixed;inset:0;display:none;place-items:center;padding:16px;background:#12121699;overflow:auto}
 .screen.on{display:grid}
+#sCount{background:#12121640}
+#sCount>div{text-align:center}
+#sCount p{font-style:italic;font-weight:800;font-size:26px;color:#fff;margin:0;text-shadow:0 2px 10px #121216cc}
+#sCount b{display:block;font-style:italic;font-weight:800;font-size:clamp(140px,26vh,240px);line-height:1;color:#fff;text-shadow:0 4px 24px #121216aa;margin-bottom:14px}
+#sCount b.tick{animation:tick .3s cubic-bezier(.2,.9,.3,1)}
+@keyframes tick{from{opacity:0;transform:scale(1.5)}}
 .card{background:var(--panel);padding:30px 32px;width:min(560px,100%);clip-path:polygon(0 0,calc(100% - 28px) 0,100% 28px,100% 100%,28px 100%,0 calc(100% - 28px));border-left:4px solid var(--red)}
 .screen.on .card{animation:cardIn .2s cubic-bezier(.2,.9,.3,1)}
 @keyframes cardIn{from{opacity:0;transform:translateX(-28px)}}
@@ -213,6 +219,10 @@ button:focus-visible{outline:none;background:var(--gold);color:var(--ink)}
   </div>
 </div>
 
+<div class="screen" id="sCount">
+  <div><p>Starting in</p><b id="cNum" role="status">3</b><button id="bCancel">Cancel</button></div>
+</div>
+
 <div class="screen" id="sScores" role="dialog" aria-labelledby="scoresTitle">
   <div class="card wide">
     <h2 id="scoresTitle">Your scores <span id="histCount"></span></h2>
@@ -232,9 +242,9 @@ const CFG = {
   hitsPerStage: 10,     // shrink after this many hits
   startSize: 1.6,       // cube size at stage 1 (meters)
   shrink: 0.8,          // size multiplier per stage
-  minSize: 0.22,
+  minSize: 1.6 * 0.8 ** 3, // the stage 4 size: cubes never get smaller than this
   startInterval: 1.2,   // seconds between spawns at the start
-  speedup: 0.965,       // interval multiplier per hit
+  speedup: 0.98,        // interval multiplier per hit
   minInterval: 0.28,
   maxTargets: 5,
   startLife: 3.2,       // seconds a cube stays
@@ -247,6 +257,7 @@ const CFG = {
   boostLife: 3,         // seconds an orb stays
   boostSize: [1.6 * 0.8 ** 2, 0.3], // starts as big as a stage 3 cube, ends small (meters)
   boostHp: 75,          // health you get back
+  redFrom: 0.45,        // part of its life after which a cube starts turning red
   critZone: 0.2,       // crit if the shot passes within this × cube size of its centre
   critMult: 1.5,       // points multiplier for a crit
 };
@@ -566,9 +577,37 @@ function start(saved){
   const seamMat = new THREE.MeshBasicMaterial({ map: seamTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   const seamGeo = new THREE.PlaneGeometry(1, 1);
   const FACES = [[0, 0, 1, 0, 0], [0, 0, -1, 0, Math.PI], [1, 0, 0, 0, Math.PI / 2], [-1, 0, 0, 0, -Math.PI / 2], [0, 1, 0, -Math.PI / 2, 0], [0, -1, 0, Math.PI / 2, 0]];
+  // Cel-shading outline: copies of the cube's back faces, each shifted 2 px on screen in another direction.
+  // Only the part outside the cube's own shape shows, so the line is equally thick at every distance and angle.
+  const outlineGeo = (() => {
+    const base = cubeGeo.toNonIndexed().attributes.position.array, pos = [], off = [], n = 16;
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2;
+      pos.push(...base);
+      for (let v = 0; v < base.length / 3; v++) off.push(Math.cos(a), Math.sin(a));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('off', new THREE.Float32BufferAttribute(off, 2));
+    return geo;
+  })();
+  const outlineMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: { view: { value: new THREE.Vector2(1, 1) }, px: { value: 2 } },
+    vertexShader: 'attribute vec2 off; uniform vec2 view; uniform float px; void main(){ vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); p.xy += off * px * 2.0 / view * p.w; p.z += 0.0002 * p.w; gl_Position = p; }',
+    fragmentShader: 'void main(){ gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); }',
+  });
+  const goldCol = goldMat.color.clone(), goldGlow = goldMat.emissive.clone(), redCol = new THREE.Color('#ff1a1a'), redGlow = new THREE.Color('#d80000');
+  // k from 0 (gold) to 1 (red)
+  function redden(mat, k){
+    mat.color.copy(goldCol).lerp(redCol, k);
+    mat.emissive.copy(goldGlow).lerp(redGlow, k); mat.emissiveIntensity = 0.22 + 0.6 * k;
+  }
   function makePrize(){
     const grp = new THREE.Group();
-    const body = new THREE.Mesh(cubeGeo, goldMat); body.castShadow = true; grp.add(body);
+    const body = new THREE.Mesh(cubeGeo, goldMat.clone()); body.castShadow = true; grp.add(body); // own material: every cube reddens by itself
+    grp.userData.mat = body.material;
+    const line = new THREE.Mesh(outlineGeo, outlineMat); line.raycast = () => {}; grp.add(line);
     FACES.forEach(([x, y, z, rx, ry]) => {
       const e = new THREE.Mesh(seamGeo, seamMat);
       e.position.set(x * 0.5005, y * 0.5005, z * 0.5005); e.rotation.set(rx, ry, 0); grp.add(e);
@@ -861,7 +900,7 @@ function start(saved){
 
   // ---- Game state ----
   let g = null;          // current round
-  let mode = 'menu';     // menu | play | pause | end | test
+  let mode = 'menu';     // menu | count | play | pause | end | test
   let locked = false, cursorMode = false, raw = null;
   let yaw = 0, pitch = 0.08, testYaw = 0, testCounts = 0;
 
@@ -958,7 +997,7 @@ function start(saved){
   }
 
   function removeTarget(t){
-    scene.remove(t.mesh);
+    scene.remove(t.mesh); t.mesh.userData.mat.dispose();
     targets = targets.filter(x => x !== t);
   }
 
@@ -1012,7 +1051,7 @@ function start(saved){
   }
 
   // ---- Screens ----
-  function show(id){ ['sSet', 'sPause', 'sEnd', 'sScores'].forEach(s => $(s).classList.toggle('on', s === id)); }
+  function show(id){ ['sSet', 'sPause', 'sEnd', 'sScores', 'sCount'].forEach(s => $(s).classList.toggle('on', s === id)); }
 
   function renderDiffs(){
     $('diffs').innerHTML = DIFFS.map(x =>
@@ -1093,8 +1132,12 @@ function start(saved){
   }
 
   // ---- Pointer lock (raw input when the browser allows it) ----
-  async function lock(){
+  // Browsers only allow sound after a click, so this runs straight from the button
+  function wakeSound(){
     try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume?.(); } catch {}
+  }
+  async function lock(){
+    wakeSound();
     const el = renderer.domElement;
     if (!el.requestPointerLock) { useCursor(); return; }
     try {
@@ -1108,6 +1151,7 @@ function start(saved){
     $('tRaw').textContent = raw ? 'Raw input is on.' : 'No raw input: your system may speed up or slow down your mouse.';
     setTimeout(() => { if (!locked && (mode === 'play' || mode === 'test')) useCursor(); }, 600);
   }
+  let relock = false; // once per round: if the lock was refused, the first click tries again
   function useCursor(){
     if (cursorMode) return;
     cursorMode = true; raw = null; yaw = 0; pitch = 0.08;
@@ -1118,12 +1162,34 @@ function start(saved){
   }
 
   // ---- Flow ----
+  // Counts 3, 2, 1 before a round. The mouse stays free, so Cancel can be clicked; it is locked when the round starts.
+  let countTimer = 0, countFrom = null;
+  const COUNT_STEP = 800; // ms per number; keep the total well under 5 s, browsers forget the click after that
+  function countdown(){
+    if (mode === 'count') return;
+    countFrom = mode; mode = 'count';
+    wakeSound(); marker.visible = false; $('cross').hidden = true; yaw = 0; pitch = 0.08;
+    show('sCount'); $('bCancel').focus();
+    const step = n => {
+      if (!n) { newRound(); banner('Go!'); tone(1040, 0.35, 'square', 0.07); return; }
+      const el = $('cNum'); el.textContent = n; el.classList.remove('tick'); void el.offsetWidth; el.classList.add('tick');
+      drawHolo('GET READY', String(n), diff().name);
+      tone(520, 0.14, 'square', 0.06);
+      countTimer = setTimeout(step, COUNT_STEP, n - 1);
+    };
+    step(3);
+  }
+  function cancelCount(){
+    clearTimeout(countTimer);
+    if (countFrom === 'end') backToResults(); else openSettings();
+  }
+
   function newRound(){
     targets.slice().forEach(removeTarget); endBoost();
     marker.visible = false; $('test').hidden = true;
     const hp = diff().hp;
     g = { t: 0, nextBoost: boostWait(), hits: 0, shots: 0, expired: 0, score: 0, rts: [], crits: 0, nextSpawn: 0, lastStage: 0, hp, maxHp: hp, dead: false };
-    yaw = 0; pitch = 0.08;
+    yaw = 0; pitch = 0.08; relock = true;
     mode = 'play'; show(null);
     $('hud').hidden = $('hp').hidden = false; $('cross').hidden = cursorMode;
     updateHud(); renderHp();
@@ -1212,7 +1278,7 @@ function start(saved){
     $('endStats').innerHTML = rows.map(([c, v, l]) => `<div class="stat ${c}${c ? ' slant' : ''}"><b>${v}</b><small>${l}</small></div>`).join('');
     renderTop(keepRound(acc));
     $('hud').hidden = $('hp').hidden = true; $('cross').hidden = true;
-    show('sEnd');
+    show('sEnd'); endedAt = performance.now();
     $('bAgain').focus();
   }
 
@@ -1273,7 +1339,10 @@ function start(saved){
       hitmarker(crit);
       g.nextSpawn = Math.min(g.nextSpawn, g.t + intervalNow());
       if (stage() > g.lastStage) {
-        g.lastStage = stage(); banner(`Stage ${stage() + 1} · smaller!`);
+        g.lastStage = stage();
+        // Name what changes: smaller up to stage 4, after that cubes only leave sooner
+        const st = stage(), shrunk = CFG.startSize * CFG.shrink ** (st - 1) > CFG.minSize + 1e-6;
+        banner(`Stage ${st + 1}` + (shrunk ? ' · smaller!' : CFG.startLife - CFG.lifePerStage * (st - 1) > CFG.minLife ? ' · faster!' : ''));
         tone(520, 0.3, 'triangle', 0.1); setTimeout(() => tone(780, 0.35, 'triangle', 0.09), 120);
         cheer = 1; cannons();
       }
@@ -1284,9 +1353,13 @@ function start(saved){
   }
 
   // ---- Input ----
-  $('bStart').addEventListener('click', newRound);
+  $('bStart').addEventListener('click', countdown);
   $('bTest').addEventListener('click', start360);
-  $('bAgain').addEventListener('click', newRound);
+  $('bAgain').addEventListener('click', countdown);
+  $('bCancel').addEventListener('click', cancelCount);
+  // A last shot that lands just after the round ended must not press a button
+  let endedAt = 0;
+  $('sEnd').addEventListener('click', e => { if (performance.now() - endedAt < 700) { e.stopPropagation(); e.preventDefault(); } }, true);
   $('bSettings').addEventListener('click', openSettings);
   $('bResults').addEventListener('click', backToResults);
   $('bResume').addEventListener('click', resume);
@@ -1323,16 +1396,17 @@ function start(saved){
     }
     setMouse(e);
   });
-  renderer.domElement.addEventListener('mousedown', e => { if (e.button !== 0) return; if (!locked) setMouse(e); shoot(); });
+  renderer.domElement.addEventListener('mousedown', e => { if (e.button !== 0) return; if (!locked) setMouse(e); if (cursorMode && relock && mode === 'play') { relock = false; lock(); } shoot(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && $('sScores').classList.contains('on')) closeScores();
+    else if (e.key === 'Escape' && mode === 'count') cancelCount();
     else if (e.key === 'Escape' && mode === 'menu' && endHolo) backToResults();
     else if (e.key === 'Escape' && cursorMode && (mode === 'play' || mode === 'test')) pause();
     if ((e.key === 'k' || e.key === 'K') && mode === 'test') calibrate();
     if ((e.key === 'r' || e.key === 'R') && mode === 'test') { testYaw = 0; testCounts = 0; yaw = 0; $('tDeg').textContent = '0.0°'; renderCounts(); drawHolo('360-TEST', '0.0°', game().name); }
     if ((e.key === 'p' || e.key === 'P') && mode === 'play') { if (document.pointerLockElement) document.exitPointerLock(); else pause(); }
   });
-  addEventListener('blur', () => { if (mode === 'play' || mode === 'test') { if (document.pointerLockElement) document.exitPointerLock(); pause(); } });
+  addEventListener('blur', () => { if (mode === 'count') cancelCount(); if (mode === 'play' || mode === 'test') { if (document.pointerLockElement) document.exitPointerLock(); pause(); } });
 
   // Local test hook (only on 127.0.0.1)
   if (location.hostname === '127.0.0.1') window.__aim = { get targets(){ return targets; }, camera, scene, renderer, get boost(){ return boost; }, boostMesh, GUN, gun, get g(){ return g; }, S, degPerCount };
@@ -1340,7 +1414,7 @@ function start(saved){
   // ---- Loop ----
   function resize(){
     const w = innerWidth, h = innerHeight;
-    renderer.setSize(w, h); camera.aspect = w / h; applyFov();
+    renderer.setSize(w, h); outlineMat.uniforms.view.value.set(w, h); camera.aspect = w / h; applyFov();
     gunCam.aspect = w / h; gunCam.updateProjectionMatrix();
     // Whole pixels, so the 2 px crosshair lines stay sharp
     $('cross').style.setProperty('--cx', Math.round(w / 2) + 'px'); $('cross').style.setProperty('--cy', Math.round(h / 2) + 'px');
@@ -1366,6 +1440,8 @@ function start(saved){
         const p = Math.min(1, age / 0.22), back = 1 + 2.7 * (p - 1) ** 3 + 1.7 * (p - 1) ** 2;
         const fade = Math.max(0, Math.min(1, (t.life - age) / 0.35));
         t.mesh.scale.setScalar(Math.max(0.001, t.size * back * (0.6 + 0.4 * fade)));
+        const red = Math.max(0, Math.min(1, (age / t.life - CFG.redFrom) / (0.95 - CFG.redFrom)));
+        redden(t.mesh.userData.mat, red);
         t.mesh.position.y = t.baseY + Math.sin(age * 3 + t.ph) * 0.06 * t.size;
         t.mesh.rotation.y += t.spin * dt; t.mesh.rotation.x += t.spin * 0.5 * dt;
         if (age > t.life) {
