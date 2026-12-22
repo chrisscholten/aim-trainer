@@ -15,7 +15,8 @@ Open `index.html` in a browser (Chrome works best), or host it on any static web
 - 360 test mode with a mouse-count meter and optional calibration
 - Three difficulty levels (350 / 250 / 150 health); every escaped cube costs 25 health
 - Critical hits for shots near a cube's centre (×1.5 points), hitmarkers and floating damage numbers
-- Best score per level, stored in your browser
+- Time of day setting: play in the morning, by day, in the evening or at night
+- Best score per level and a list of all your rounds, stored in your browser
 
 ## Controls
 
